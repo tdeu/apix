@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- `zod` 3.25 → 4.6.7 and `openai` 4.104 → 6.49: zod below 4.6.6 can exhaust
+  memory while validating oversized constrained collections
+  ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)),
+  and openai 4.55–5.23.2 depends on it. `npm run audit:prod` reports no high
+  or critical advisory again. The installed tree goes from 196 to 160
+  packages.
+
 ## 2.2.0 (2026-10-14)
 
 ### Changed: Hedera SDK is now `@hiero-ledger/sdk`
