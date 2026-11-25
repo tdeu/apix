@@ -5,8 +5,8 @@
 // https://docs.hedera.com/evm/development/troubleshooting
 // https://hedera.com/blog/hip-1261-a-developer-guide-to-simple-fees
 
-import { Finding } from '../types';
-import { ProjectFacts, ScannedFile, isSuppressed } from '../files';
+import { RawFinding as Finding } from '../types';
+import { ProjectFacts, ScannedFile } from '../files';
 import { maskLine } from './secrets';
 
 const HEDERA_SDK_IMPORT = /from\s+['"]@(?:hashgraph|hiero-ledger)\/sdk['"]|require\(\s*['"]@(?:hashgraph|hiero-ledger)\/sdk['"]\s*\)/;
@@ -24,7 +24,7 @@ function lineFindings(
 ): Finding[] {
   const findings: Finding[] = [];
   file.lines.forEach((line, index) => {
-    if (!isSuppressed(file, index) && pattern.test(line)) findings.push(build(line, index));
+    if (pattern.test(line)) findings.push(build(line, index));
   });
   return findings;
 }

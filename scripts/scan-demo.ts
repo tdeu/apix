@@ -52,6 +52,7 @@ const files: Record<string, string> = {
     "import { parseEther } from 'ethers';",
     '',
     '// Price shown in the UI and charged through the SDK',
+    // apix-ignore: planted example for the demo
     "export const creditPrice = parseEther('2.5');",
     '',
   ].join('\n'),
@@ -63,6 +64,7 @@ const files: Record<string, string> = {
     'export async function fundMarketplace(client: any, from: string) {',
     '  return new TransferTransaction()',
     '    .addHbarTransfer(from, new Hbar(-100))',
+    // apix-ignore: planted example for the demo
     '    .addHbarTransfer(marketplace.toString(), new Hbar(100))',
     '    .execute(client);',
     '}',

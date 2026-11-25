@@ -20,6 +20,23 @@
   the section in place and leaves the rest of the file alone.
 - `npm run demo:scan`: builds a demo app with planted problems (fake keys
   generated at runtime, never committed).
+- Findings have a stable `id` (hash of rule, file and offending code, not
+  the line number), so they keep their identity across edits.
+- Blockers can only be accepted in `apix.allowlist.json` (id + reason, in a
+  reviewed PR); an `apix-ignore` comment on a blocker is reported, not
+  obeyed. Allow-list entries that match nothing are listed as stale; an
+  unreadable allow-list is itself a blocker.
+- Honest coverage: `coverage` in the JSON (files found, scanned, skipped
+  with the reason, whether the file limit was hit), and the same line in
+  the human output.
+- Browser code is decided from the code: files marked `'use client'`,
+  pages-router pages and a Vite entry, plus everything they import
+  (relative paths and tsconfig aliases); `server-only` modules never count.
+  A pages-router page that reads a key only warns when it defines
+  `getServerSideProps`/`getStaticProps`.
+- `--sarif <file>`: SARIF 2.1.0 output for GitHub code scanning.
+- The scan's JSON is now `schemaVersion: 2` (adds `id`, `coverage`,
+  `suppressed`, `staleAllowlistEntries`).
 
 ### Security
 

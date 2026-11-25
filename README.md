@@ -108,8 +108,14 @@ Full reference: [docs/commands.md](docs/commands.md).
   env files, in browser-exposed variables, in browser code, in git history)
   and common Hedera mistakes (8 vs 18 decimals, ED25519 keys where the EVM
   is used, HBAR transfers that skip contract code, fees hardcoded in
-  contracts). `--json` prints the result for agents and CI; it exits 1 when
-  a blocker is found (`--strict` also fails on warnings).
+  contracts). `--json` prints the result for agents and CI, `--sarif <file>`
+  writes it for GitHub code scanning; it exits 1 when a blocker is found
+  (`--strict` also fails on warnings). Every finding has a stable id, and
+  the output says how many files were scanned and which were skipped.
+- Accepting a finding: add its id and a reason to `apix.allowlist.json` at
+  the repo root, in a reviewed pull request (put the file under CODEOWNERS).
+  An `apix-ignore` comment only silences warnings and info, never a
+  blocker, so the agent that wrote a problem cannot also hide it.
 - `apix rules` writes web3 production rules for coding agents into
   `AGENTS.md` (plus `CLAUDE.md` and a Cursor rule when the project has
   them), between markers, without touching the rest of the file.

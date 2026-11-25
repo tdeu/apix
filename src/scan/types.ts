@@ -1,8 +1,10 @@
 // src/scan/types.ts
 //
 // The shared finding format. Every check (repo side today, chain side later)
-// reports findings in this shape, so the CLI, the --json output and the
-// future GitHub Action can consume them without knowing which check ran.
+// reports findings in this shape, so the CLI, the --json and SARIF output and
+// the future GitHub Action can consume them without knowing which check ran.
+
+import type { Coverage } from './files';
 
 /** blocker: must be fixed before mainnet. warning: likely a problem. info: worth knowing. */
 export type Severity = 'blocker' | 'warning' | 'info';
@@ -10,7 +12,8 @@ export type Severity = 'blocker' | 'warning' | 'info';
 /** Area of the production map a finding belongs to */
 export type FindingArea = 'authority' | 'secrets' | 'hedera' | 'cost';
 
-export interface Finding {
+/** What a rule reports, before the scan gives it an identity */
+export interface RawFinding {
   /** Stable rule id, e.g. "secrets/private-key-in-source" */
   rule: string;
   area: FindingArea;
@@ -30,6 +33,27 @@ export interface Finding {
   evidence?: string;
 }
 
+export interface Finding extends RawFinding {
+  /**
+   * Stable identity: a hash of the rule, the file and the offending code
+   * (not the line number), so it survives unrelated edits. Used by the
+   * allow-list and to match findings across runs.
+   */
+  id: string;
+}
+
+/** A finding that did not count, and why */
+export interface SuppressedFinding {
+  id: string;
+  rule: string;
+  severity: Severity;
+  file?: string;
+  line?: number;
+  /** allowlist: accepted in apix.allowlist.json (reviewed). inline: apix-ignore comment (warnings and info only). */
+  by: 'allowlist' | 'inline';
+  reason?: string;
+}
+
 export interface ScanSummary {
   blocker: number;
   warning: number;
@@ -38,12 +62,18 @@ export interface ScanSummary {
 
 export interface ScanResult {
   /** Version of this JSON shape; bump on breaking changes */
-  schemaVersion: 1;
+  schemaVersion: 2;
   command: 'scan';
   root: string;
+  /** Kept for readers of schema 1; equals coverage.filesScanned */
   filesScanned: number;
+  coverage: Coverage;
   gitHistoryChecked: boolean;
+  /** Findings that count: these decide the exit code */
   findings: Finding[];
+  suppressed: SuppressedFinding[];
+  /** Allow-list entries that matched nothing (fixed, or code changed): safe to remove */
+  staleAllowlistEntries: string[];
   summary: ScanSummary;
 }
 

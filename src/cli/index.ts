@@ -663,11 +663,16 @@ program
   .option('--json', 'Print the result as JSON (for agents and CI)')
   .option('--no-history', 'Skip searching git history for committed keys')
   .option('--strict', 'Also exit 1 on warnings, not only on blockers')
-  .addHelpText('after', '\nExit codes: 0 = nothing blocking, 1 = blockers found (or warnings with --strict), 2 = the scan could not run.')
+  .option('--sarif <file>', 'Also write the findings as SARIF 2.1.0 (for GitHub code scanning)')
+  .addHelpText('after', '\nExit codes: 0 = nothing blocking, 1 = blockers found (or warnings with --strict), 2 = the scan could not run.\nAccept a reviewed finding by adding its id and a reason to apix.allowlist.json; apix-ignore comments only silence warnings and info.')
   .action(async (options) => {
     try {
       const { runScan } = await import('../scan');
       const result = runScan(options.directory, { history: options.history });
+      if (options.sarif) {
+        const { toSarif } = await import('../scan/sarif');
+        require('fs').writeFileSync(options.sarif, JSON.stringify(toSarif(result, packageJson.version), null, 2) + '\n');
+      }
       if (options.json) {
         process.stdout.write(JSON.stringify(result, null, 2) + '\n');
       } else {
@@ -679,7 +684,7 @@ program
     } catch (error: any) {
       const message = maskSecrets(String(error?.message ?? error));
       if (options.json) {
-        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'scan', error: message }) + '\n');
+        process.stdout.write(JSON.stringify({ schemaVersion: 2, command: 'scan', error: message }) + '\n');
       } else {
         console.error(chalk.red(`❌ Scan failed: ${message}`));
       }

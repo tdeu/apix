@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "accepted": [
+    {
+      "id": "6ef33038d7157938",
+      "rule": "secrets/secret-in-public-env",
+      "file": "scripts/scan-demo.ts",
+      "reason": "The demo generator plants this mistake on purpose; the key is random and generated at runtime."
+    }
+  ]
+}

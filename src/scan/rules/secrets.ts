@@ -6,8 +6,8 @@
 
 import { execFileSync } from 'child_process';
 import { maskValue } from '../../utils/secrets';
-import { Finding } from '../types';
-import { ProjectFacts, ScannedFile, isSuppressed } from '../files';
+import { RawFinding as Finding } from '../types';
+import { ProjectFacts, ScannedFile } from '../files';
 
 // DER prefixes of Hedera private keys, as hex (what HEDERA_PRIVATE_KEY usually holds)
 export const DER_PRIVATE_PREFIXES = {
@@ -40,7 +40,6 @@ export function maskLine(line: string): string {
 function keyInSource(file: ScannedFile): Finding[] {
   const findings: Finding[] = [];
   file.lines.forEach((line, index) => {
-    if (isSuppressed(file, index)) return;
     if (!DER_PRIVATE_KEY.test(line) && !RAW_KEY_ASSIGNMENT.test(line)) return;
     findings.push({
       rule: 'secrets/private-key-in-source',
@@ -64,7 +63,6 @@ function secretInPublicEnv(file: ScannedFile): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
   file.lines.forEach((line, index) => {
-    if (isSuppressed(file, index)) return;
     for (const match of line.matchAll(exposedSecretVariable)) {
       const name = match[0];
       if (seen.has(name)) continue;
@@ -89,16 +87,19 @@ function secretInPublicEnv(file: ScannedFile): Finding[] {
 function keyInClientCode(file: ScannedFile): Finding[] {
   if (!file.isClient || file.isTest) return [];
   const findings: Finding[] = [];
+  // A pages-router page may read keys inside getServerSideProps/getStaticProps, which never ship
+  const serverDataPage = file.hasServerDataFunctions;
   file.lines.forEach((line, index) => {
-    if (isSuppressed(file, index)) return;
     if (!CLIENT_KEY_ACCESS.test(line)) return;
     findings.push({
       rule: 'secrets/key-in-client-code',
       area: 'secrets',
-      severity: 'blocker',
+      severity: serverDataPage ? 'warning' : 'blocker',
       source: 'deterministic',
       title: 'Private key used in browser code',
-      message: 'This file runs in the browser, and it reads or parses a private key. The key would be shipped to users, or the code only works because the key is exposed.',
+      message: serverDataPage
+        ? `This page renders in the browser (${file.clientReason}) and reads a private key. That is safe only inside getServerSideProps/getStaticProps; anywhere else the key ships to users.`
+        : `This file ends up in the browser bundle (${file.clientReason}), and it reads or parses a private key. The key would be shipped to users, or the code only works because the key is exposed.`,
       fix: 'Sign on the server: move this logic to an API route or server action (add `import "server-only"`), and let the browser call it.',
       file: file.rel,
       line: index + 1,
@@ -113,7 +114,7 @@ function committedEnvFile(file: ScannedFile, facts: ProjectFacts): Finding[] {
   const findings: Finding[] = [];
   file.lines.forEach((line, index) => {
     const match = ENV_SECRET_LINE.exec(line);
-    if (!match || isSuppressed(file, index)) return;
+    if (!match) return;
     const value = match[2].replace(/\s+#.*$/, '').trim();
     if (looksLikePlaceholder(value)) return;
     findings.push({

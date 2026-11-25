@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { runScan } from '..';
+import { toSarif } from '../sarif';
 import { DER_PRIVATE_PREFIXES } from '../rules/secrets';
 
 // Fake keys are assembled at runtime so no key-shaped string sits in this file
@@ -48,9 +49,11 @@ describe('apix scan: secrets', () => {
     expect(finding?.severity).toBe('warning');
   });
 
-  it('honours apix-ignore on the line above', () => {
+  it('does not let an apix-ignore comment silence a blocker', () => {
     const root = project({ 'src/a.ts': `// apix-ignore: documented sample\nconst k = "${FAKE_ED25519}";\n` });
-    expect(rules(root)).not.toContain('secrets/private-key-in-source');
+    const finding = runScan(root).findings.find(f => f.rule === 'secrets/private-key-in-source');
+    expect(finding?.severity).toBe('blocker');
+    expect(finding?.message).toMatch(/comments cannot silence blockers/);
   });
 
   it('flags secrets in browser-exposed env variables', () => {
@@ -132,5 +135,94 @@ describe('apix scan: Hedera mistakes', () => {
       '.env.example': 'HEDERA_PRIVATE_KEY=\n',
     });
     expect(runScan(root).findings).toEqual([]);
+  });
+});
+
+describe('apix scan: identity, acceptance and honesty', () => {
+  it('gives a finding the same id after unrelated edits move it', () => {
+    const root = project({ 'src/a.ts': `const k = "${FAKE_ED25519}";\n` });
+    const before = runScan(root).findings[0];
+    fs.writeFileSync(path.join(root, 'src/a.ts'), `// a comment\n\nconst k = "${FAKE_ED25519}";\n`);
+    const after = runScan(root).findings[0];
+    expect(after.line).toBe(3);
+    expect(after.id).toBe(before.id);
+  });
+
+  it('lets apix-ignore silence warnings, and reports them as not counted', () => {
+    const root = project({ 'package.json': JSON.stringify({ dependencies: { ethers: '6.0.0' } }), 'scripts/a.ts': '// apix-ignore: reviewed, never used with the EVM\nconst key = PrivateKey.generate();\n' });
+    const result = runScan(root);
+    expect(result.findings).toEqual([]);
+    expect(result.suppressed).toEqual([expect.objectContaining({ rule: 'hedera/ed25519-with-evm', by: 'inline' })]);
+  });
+
+  it('accepts a blocker only through the allow-list, and flags stale entries', () => {
+    const root = project({ 'src/a.ts': `const k = "${FAKE_ED25519}";\n` });
+    const { id } = runScan(root).findings[0];
+    fs.writeFileSync(path.join(root, 'apix.allowlist.json'), JSON.stringify({
+      schemaVersion: 1,
+      accepted: [{ id, reason: 'Public local-node key, documented' }, { id: 'deadbeefdeadbeef', reason: 'old' }, { id: 'noreason00000000', reason: ' ' }],
+    }));
+    const result = runScan(root);
+    expect(result.summary.blocker).toBe(0);
+    expect(result.suppressed).toEqual([expect.objectContaining({ id, by: 'allowlist', reason: 'Public local-node key, documented' })]);
+    expect(result.staleAllowlistEntries).toEqual(['deadbeefdeadbeef']);
+  });
+
+  it('treats an unreadable allow-list as a blocker, not as "everything accepted"', () => {
+    const root = project({ 'apix.allowlist.json': '{ not json', 'src/a.ts': `const k = "${FAKE_ED25519}";\n` });
+    expect(rules(root)).toEqual(expect.arrayContaining(['apix/allowlist-invalid', 'secrets/private-key-in-source']));
+  });
+
+  it('says which files it did not read', () => {
+    const root = project({ 'src/big.ts': 'x'.repeat(600 * 1024), 'src/small.ts': 'export const a = 1;\n' });
+    const { coverage } = runScan(root);
+    expect(coverage).toMatchObject({ filesFound: 2, filesScanned: 1, truncated: false, skipped: [{ file: 'src/big.ts', reason: 'too-large' }] });
+  });
+
+  it('writes SARIF that GitHub code scanning accepts', () => {
+    const root = project({ 'src/a.ts': `const k = "${FAKE_ED25519}";\n` });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sarif: any = toSarif(runScan(root), '0.0.0');
+    expect(sarif.version).toBe('2.1.0');
+    const [result] = sarif.runs[0].results;
+    expect(result).toMatchObject({ ruleId: 'secrets/private-key-in-source', level: 'error', locations: [{ physicalLocation: { artifactLocation: { uri: 'src/a.ts' }, region: { startLine: 1 } } }] });
+    expect(sarif.runs[0].tool.driver.rules[0].properties['security-severity']).toBe('9.0');
+    expect(JSON.stringify(sarif)).not.toContain(FAKE_ED25519);
+  });
+});
+
+describe('apix scan: browser code is decided from the code', () => {
+  const next = JSON.stringify({ dependencies: { next: '16.0.0' } });
+  const readKey = 'export const key = PrivateKey.fromStringECDSA(process.env.HEDERA_PRIVATE_KEY!);\n';
+
+  it('follows imports from a client component, including the @/ alias', () => {
+    const root = project({
+      'package.json': next,
+      'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@/*': ['src/*'] } } }),
+      'src/app/wallet/Pay.tsx': `'use client';\nimport { key } from '@/lib/signer';\n`,
+      'src/lib/signer.ts': readKey,
+    });
+    const finding = runScan(root).findings.find(f => f.rule === 'secrets/key-in-client-code');
+    expect(finding).toMatchObject({ file: 'src/lib/signer.ts', severity: 'blocker' });
+    expect(finding!.message).toContain('imported by browser code (src/app/wallet/Pay.tsx)');
+  });
+
+  it('does not judge by folder: a server file in components/ is fine, a server-only module is never browser code', () => {
+    const root = project({
+      'package.json': next,
+      'src/components/server/token.ts': readKey,
+      'src/app/Mint.tsx': `'use client';\nimport { key } from '../lib/key';\n`,
+      'src/lib/key.ts': `import 'server-only';\n${readKey}`,
+    });
+    expect(rules(root)).not.toContain('secrets/key-in-client-code');
+  });
+
+  it('only warns for a pages-router page that reads keys in getServerSideProps', () => {
+    const root = project({
+      'package.json': next,
+      'pages/admin.tsx': `export async function getServerSideProps() {\n  const key = process.env.HEDERA_PRIVATE_KEY;\n  return { props: {} };\n}\n`,
+    });
+    const finding = runScan(root).findings.find(f => f.rule === 'secrets/key-in-client-code');
+    expect(finding?.severity).toBe('warning');
   });
 });
