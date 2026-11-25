@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added: production checks for coding-agent workflows
+
+- `apix scan`: repo-side checks that need no keys and no network. Secrets:
+  private keys written in code, secrets in browser-exposed variables
+  (`NEXT_PUBLIC_`, `VITE_`...), keys read in browser code, env files
+  committed with real values, and Hedera private keys in git history (any
+  branch). Hedera: 8 vs 18 decimal mixing, ED25519 keys in projects that use
+  the EVM, native HBAR transfers that skip contract code, fees hardcoded in
+  contracts (HIP-1261). Findings use one shared format; `--json` prints it,
+  exit codes are 0 / 1 (blockers, or warnings with `--strict`) / 2 (could
+  not run). Evidence is masked to 6 characters. A reviewed line can be
+  silenced with an `apix-ignore` comment.
+- `apix rules`: writes an expert checklist for coding agents (keys,
+  authority, Hedera specifics, mainnet) into `AGENTS.md`, `CLAUDE.md` and a
+  Cursor rule, between `apix:begin`/`apix:end` markers; re-running updates
+  the section in place and leaves the rest of the file alone.
+- `npm run demo:scan`: builds a demo app with planted problems (fake keys
+  generated at runtime, never committed).
+
 ## 2.2.0 (2026-10-14)
 
 ### Changed: Hedera SDK is now `@hiero-ledger/sdk`

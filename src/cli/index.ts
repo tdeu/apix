@@ -117,8 +117,8 @@ program
     const options = program.opts();
     setupLogging(options);
 
-    // Show minimal header unless in quiet mode
-    if (!options.quiet) {
+    // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
+    if (!options.quiet && !actionCommand.opts().json) {
       console.log(chalk.bold('APIX AI'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
         console.log(chalk.gray('Hedera integrations for Next.js apps\n'));
@@ -652,6 +652,64 @@ program
       process.exit(0);
     } catch (error: any) {
       console.error(chalk.red('❌ Failed to retrieve debug information:'), maskSecrets(String(error?.message)));
+      process.exit(1);
+    }
+  });
+
+program
+  .command('scan')
+  .description('Check a repo for leaked keys and common Hedera mistakes (no keys or network needed)')
+  .option('-d, --directory <path>', 'Project directory to scan', '.')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .option('--no-history', 'Skip searching git history for committed keys')
+  .option('--strict', 'Also exit 1 on warnings, not only on blockers')
+  .addHelpText('after', '\nExit codes: 0 = nothing blocking, 1 = blockers found (or warnings with --strict), 2 = the scan could not run.')
+  .action(async (options) => {
+    try {
+      const { runScan } = await import('../scan');
+      const result = runScan(options.directory, { history: options.history });
+      if (options.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      } else {
+        const { formatScan } = await import('../scan/report');
+        console.log(formatScan(result));
+      }
+      const failed = result.summary.blocker > 0 || (options.strict && result.summary.warning > 0);
+      process.exit(failed ? 1 : 0);
+    } catch (error: any) {
+      const message = maskSecrets(String(error?.message ?? error));
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'scan', error: message }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ Scan failed: ${message}`));
+      }
+      process.exit(2);
+    }
+  });
+
+program
+  .command('rules')
+  .description('Write the APIX web3 production rules into your coding agent\'s rules files (AGENTS.md, CLAUDE.md, Cursor)')
+  .option('-d, --directory <path>', 'Project directory', '.')
+  .option('--dry-run', 'Show what would change without writing')
+  .option('--print', 'Print the rules to stdout instead of writing files')
+  .action(async (options) => {
+    try {
+      const { writeRules } = await import('../agent-rules/rules-file');
+      const { CHECKLIST } = await import('../agent-rules/checklist');
+      if (options.print) {
+        process.stdout.write(CHECKLIST);
+        process.exit(0);
+      }
+      const changes = writeRules(require('path').resolve(options.directory), undefined, options.dryRun);
+      for (const change of changes) {
+        const verb = change.action === 'unchanged' ? chalk.gray('unchanged') : chalk.green(change.action);
+        console.log(`  ${verb}  ${change.file}${options.dryRun ? chalk.gray(' (dry run)') : ''}`);
+      }
+      console.log(chalk.gray('\nYour own content in these files is untouched; APIX only manages the section between its markers.'));
+      process.exit(0);
+    } catch (error: any) {
+      console.error(chalk.red(`❌ Writing rules failed: ${maskSecrets(String(error?.message ?? error))}`));
       process.exit(1);
     }
   });

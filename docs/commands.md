@@ -8,6 +8,8 @@ directory.
 
 | Command | What it does |
 |---|---|
+| `apix scan` | Checks the repo for leaked keys (code, committed env files, browser-exposed variables, browser code, git history) and common Hedera mistakes (8 vs 18 decimals, ED25519 keys where the EVM is used, HBAR transfers that skip contract code, hardcoded fees in contracts). `--directory <path>` scans another folder, `--json` prints the result for agents and CI, `--no-history` skips git history, `--strict` also fails on warnings. Exit codes: 0 nothing blocking, 1 blockers found, 2 could not run. |
+| `apix rules` | Writes web3 production rules for coding agents into `AGENTS.md` (and `CLAUDE.md` or a Cursor rule when the project has them), between markers, leaving the rest of each file alone. `--dry-run` shows what would change, `--print` prints the rules. |
 | `apix analyze` | Detects the framework, language, layout and existing Hedera code, then suggests integrations. `--directory <path>` analyses another folder. It ends with an interactive "what next?" menu when run in a terminal. |
 | `apix add <integration>` | Writes a Hedera integration into the project and installs its packages. Integrations: `hts`, `wallet`, `smart-contract` (alias `contract`), `consensus` (alias `hcs`). For `hts`, `--name` and `--symbol` name the token that `--create-token` creates (the generated code doesn't use them). `--force` overwrites differing files. See [integrations.md](integrations.md). |
 | `apix init` | Saves APIX's project settings to `.apix/config.json`. `--force` re-creates them. |

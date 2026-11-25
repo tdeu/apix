@@ -97,9 +97,25 @@ From one run in Phase 4 of the revival, on a Windows 10 laptop with about
 
 Full reference: [docs/commands.md](docs/commands.md).
 
-**No keys needed:** `apix analyze`, `apix add <integration>`, `apix init`,
-`apix status`, `apix health`, `apix logs`, `apix last-error`,
-`apix debug-info`, `apix --help`, `apix --version`.
+**No keys needed:** `apix scan`, `apix rules`, `apix analyze`,
+`apix add <integration>`, `apix init`, `apix status`, `apix health`,
+`apix logs`, `apix last-error`, `apix debug-info`, `apix --help`,
+`apix --version`.
+
+**Production checks (new, no keys or network):**
+
+- `apix scan` reads a repo and reports leaked keys (in code, in committed
+  env files, in browser-exposed variables, in browser code, in git history)
+  and common Hedera mistakes (8 vs 18 decimals, ED25519 keys where the EVM
+  is used, HBAR transfers that skip contract code, fees hardcoded in
+  contracts). `--json` prints the result for agents and CI; it exits 1 when
+  a blocker is found (`--strict` also fails on warnings).
+- `apix rules` writes web3 production rules for coding agents into
+  `AGENTS.md` (plus `CLAUDE.md` and a Cursor rule when the project has
+  them), between markers, without touching the rest of the file.
+  `apix rules --print` shows them first.
+- `npm run demo:scan` builds a small demo app with planted problems to try
+  both commands on.
 
 **Needs Hedera credentials** (`HEDERA_ACCOUNT_ID`, `HEDERA_PRIVATE_KEY`):
 `apix validate` (a local check, no network call), `apix create-token`, and
