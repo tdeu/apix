@@ -156,13 +156,13 @@ describe('OpenAI client', () => {
   });
 
   it('names APIX_OPENAI_MODEL when the model is not found', async () => {
-    const notFound = new OpenAI.NotFoundError(404, undefined, 'The model does not exist', {});
+    const notFound = new OpenAI.NotFoundError(404, undefined, 'The model does not exist', new Headers());
     const client = createAIClient({ env, sdk: { openai: openaiThrows(notFound) } });
     await expect(client.complete({ prompt: 'x' })).rejects.toThrow(/Set APIX_OPENAI_MODEL/);
   });
 
   it('reports rate limits with the provider message', async () => {
-    const limited = new OpenAI.RateLimitError(429, undefined, 'slow down', {});
+    const limited = new OpenAI.RateLimitError(429, undefined, 'slow down', new Headers());
     const client = createAIClient({ env, sdk: { openai: openaiThrows(limited) } });
     await expect(client.complete({ prompt: 'x' })).rejects.toThrow(/rate limit reached \(429\).*slow down/);
   });
