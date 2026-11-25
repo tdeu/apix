@@ -119,7 +119,7 @@ program
 
     // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
     if (!options.quiet && !actionCommand.opts().json) {
-      console.log(chalk.bold('APIX AI'), chalk.gray(`v${packageJson.version}`));
+      console.log(chalk.bold('APIX'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
         console.log(chalk.gray('Hedera integrations for Next.js apps\n'));
       }

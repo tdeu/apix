@@ -46,6 +46,8 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
 
 ### Mainnet
 - Never run anything against mainnet without an explicit human confirmation.
-- Before touching keys, roles, tokens or contracts, run \`npx apix scan\` and fix every
-  blocker it reports. Do not silence a finding with \`apix-ignore\` unless a human asked.
+- Before touching keys, roles, tokens or contracts, run \`apix scan\` with the APIX CLI
+  installed in this project, and fix every blocker it reports. Never run \`npx apix\`:
+  an unrelated npm package uses that name.
+- Do not silence a finding with \`apix-ignore\` unless a human asked.
 `;
