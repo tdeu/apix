@@ -12,11 +12,10 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      # Shallow checkout for now: two old commits (3201439, 83534eb) hold sample
-      # keys still being confirmed as public local-node keys. Once confirmed and
-      # accepted in apix.allowlist.json, switch to `fetch-depth: 0` so keys that
-      # were committed and later deleted are found too.
       - uses: actions/checkout@v7
+        with:
+          # Full history, so keys that were committed and later deleted are found too
+          fetch-depth: 0
       - uses: ./
         with:
           comment: 'true'
