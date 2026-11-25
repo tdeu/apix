@@ -96,6 +96,7 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
     filesScanned: coverage.filesScanned,
     coverage,
     gitHistoryChecked: checkHistory,
+    gitHistoryShallow: checkHistory && facts.isShallow,
     findings,
     suppressed,
     staleAllowlistEntries: [...allowlist.entries.keys()].filter(id => !matchedAllowlist.has(id)).sort(),

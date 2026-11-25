@@ -126,6 +126,13 @@ Full reference: [docs/commands.md](docs/commands.md).
   in that file. They run the APIX installed in the project, never block
   the session when APIX is missing, and leave your own hooks alone
   (`--remove-hooks` takes them out, `--skip-hooks` skips them).
+- **In CI:** this repository is also a GitHub Action. In a workflow with
+  `pull-requests: write`, add `uses: tdeu/apix@<commit>` after
+  `actions/checkout` (with `fetch-depth: 0` to search all history): it
+  posts one comment per pull request, updated in place, and fails the check
+  on blockers (`fail-on: warning` to also fail on warnings; `sarif: <path>`
+  to write SARIF for code scanning). See
+  [.github/workflows/apix-scan.yml](.github/workflows/apix-scan.yml).
 - `npm run demo:scan` builds a small demo app with planted problems to try
   both commands on.
 

@@ -28,6 +28,14 @@
   the changed file next to the tool result. Hooks run the project's own
   APIX, fail open locally, and are recognised by signature so re-runs and
   `--remove-hooks` never touch the user's hooks.
+- GitHub Action (`action.yml`): runs `apix scan` on a pull request,
+  posts one sticky comment (updated in place, never a stack), writes the
+  same summary to the job summary, can write SARIF, and fails the check on
+  blockers (`fail-on: warning` for warnings too). Without write access
+  (forks) it prints the comment to the log instead of failing. APIX runs
+  it on its own pull requests (`.github/workflows/apix-scan.yml`).
+- Shallow clones are reported as such (`gitHistoryShallow`): a CI checkout
+  with the default depth only lets the history check see recent commits.
 - Findings have a stable `id` (hash of rule, file and offending code, not
   the line number), so they keep their identity across edits.
 - Blockers can only be accepted in `apix.allowlist.json` (id + reason, in a

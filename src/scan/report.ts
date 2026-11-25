@@ -26,7 +26,7 @@ export function coverageLine(result: ScanResult): string {
   if (tooLarge) parts.push(`${tooLarge} skipped (over ${Math.round(limits.maxFileBytes / 1024)} KB)`);
   if (unreadable) parts.push(`${unreadable} unreadable`);
   if (truncated) parts.push(`stopped at the ${limits.maxFiles}-file limit`);
-  if (result.gitHistoryChecked) parts.push('git history checked');
+  if (result.gitHistoryChecked) parts.push(result.gitHistoryShallow ? 'git history checked (shallow clone: recent commits only)' : 'git history checked');
   return parts.join(' · ');
 }
 

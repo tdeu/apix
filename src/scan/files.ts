@@ -61,6 +61,8 @@ export interface ProjectFacts {
   /** null when the directory is not a git repository */
   gitTracked: Set<string> | null;
   isGitRepo: boolean;
+  /** A shallow clone (CI default) only holds recent commits: history checks are partial */
+  isShallow: boolean;
 }
 
 const EVM_PACKAGES = ['ethers', 'viem', 'wagmi', 'web3', 'hardhat', '@nomicfoundation/hardhat-toolbox', '@openzeppelin/contracts', 'forge-std'];
@@ -117,6 +119,14 @@ function gitTrackedFiles(root: string): Set<string> | null {
     return new Set(out.split('\0').filter(Boolean));
   } catch {
     return null;
+  }
+}
+
+function isShallowClone(root: string): boolean {
+  try {
+    return execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true';
+  } catch {
+    return false;
   }
 }
 
@@ -244,7 +254,7 @@ export function collectProject(rootInput: string): { facts: ProjectFacts; files:
     files.some(f => !f.isTest && JSON_RPC_HINT.test(f.text));
 
   return {
-    facts: { root, dependencies, usesEvm, isVite, isNext, gitTracked, isGitRepo: gitTracked !== null },
+    facts: { root, dependencies, usesEvm, isVite, isNext, gitTracked, isGitRepo: gitTracked !== null, isShallow: gitTracked !== null && isShallowClone(root) },
     files,
     coverage: {
       filesFound: found.length,

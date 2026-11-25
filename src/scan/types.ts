@@ -69,6 +69,8 @@ export interface ScanResult {
   filesScanned: number;
   coverage: Coverage;
   gitHistoryChecked: boolean;
+  /** The clone was shallow (e.g. CI checkout with fetch-depth 1): only recent history was searched */
+  gitHistoryShallow: boolean;
   /** Findings that count: these decide the exit code */
   findings: Finding[];
   suppressed: SuppressedFinding[];
