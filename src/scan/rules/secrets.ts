@@ -15,13 +15,13 @@ export const DER_PRIVATE_PREFIXES = {
   ECDSA: '3030020100300706052b8104000a04220420',
 };
 
-const DER_PRIVATE_KEY = new RegExp(
+export const DER_PRIVATE_KEY = new RegExp(
   `(?:${DER_PRIVATE_PREFIXES.ED25519}|${DER_PRIVATE_PREFIXES.ECDSA})[0-9a-fA-F]{64}`,
 );
 // A raw 32-byte hex value assigned to something named like a key
-const RAW_KEY_ASSIGNMENT = /(private[_-]?key|operator[_-]?key|signer[_-]?key|secret[_-]?key)["'`]?\s*[:=]\s*["'`](0x)?([0-9a-fA-F]{64})["'`]/i;
+export const RAW_KEY_ASSIGNMENT = /(private[_-]?key|operator[_-]?key|signer[_-]?key|secret[_-]?key)["'`]?\s*[:=]\s*["'`](0x)?([0-9a-fA-F]{64})["'`]/i;
 // apix-ignore (rule definition)
-const exposedSecretVariable = /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC)_[A-Z0-9_]*(?:PRIVATE|SECRET|MNEMONIC|SEED_PHRASE|OPERATOR_KEY)[A-Z0-9_]*/g;
+export const exposedSecretVariable = /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC)_[A-Z0-9_]*(?:PRIVATE|SECRET|MNEMONIC|SEED_PHRASE|OPERATOR_KEY)[A-Z0-9_]*/g;
 const CLIENT_KEY_ACCESS = /process\.env\.[A-Z0-9_]*(?:PRIVATE_KEY|OPERATOR_KEY|SECRET|MNEMONIC)\b|import\.meta\.env\.[A-Z0-9_]*(?:PRIVATE|SECRET|MNEMONIC)\w*|PrivateKey\.from(?:String|StringED25519|StringECDSA|StringDer|Bytes)\s*\(/;
 const ENV_SECRET_LINE = /^\s*(?:export\s+)?([A-Z0-9_]*(?:PRIVATE_KEY|OPERATOR_KEY|SECRET|MNEMONIC|API_KEY)[A-Z0-9_]*)\s*=\s*(.*)$/;
 // Commented-out code is never bundled or run (a key written in a comment is still caught by keyInSource)

@@ -20,6 +20,14 @@
   the section in place and leaves the rest of the file alone.
 - `npm run demo:scan`: builds a demo app with planted problems (fake keys
   generated at runtime, never committed).
+- Claude Code hooks, installed by `apix rules` when the project has a
+  `.claude/` folder (or with `--hooks`): a PreToolUse gate refuses Write,
+  Edit and MultiEdit calls that put a private key into code (local `.env*`
+  files are allowed, example env files are not) or a secret into a
+  public variable; a PostToolUse hook reports what `apix scan` finds in
+  the changed file next to the tool result. Hooks run the project's own
+  APIX, fail open locally, and are recognised by signature so re-runs and
+  `--remove-hooks` never touch the user's hooks.
 - Findings have a stable `id` (hash of rule, file and offending code, not
   the line number), so they keep their identity across edits.
 - Blockers can only be accepted in `apix.allowlist.json` (id + reason, in a

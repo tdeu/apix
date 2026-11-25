@@ -118,7 +118,7 @@ program
     setupLogging(options);
 
     // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
-    if (!options.quiet && !actionCommand.opts().json) {
+    if (!options.quiet && !actionCommand.opts().json && actionCommand.name() !== 'hook') {
       console.log(chalk.bold('APIX'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
         console.log(chalk.gray('Hedera integrations for Next.js apps\n'));
@@ -694,29 +694,57 @@ program
 
 program
   .command('rules')
-  .description('Write the APIX web3 production rules into your coding agent\'s rules files (AGENTS.md, CLAUDE.md, Cursor)')
+  .description('Write the APIX web3 production rules into your coding agent\'s rules files (AGENTS.md, CLAUDE.md, Cursor) and install its Claude Code hooks')
   .option('-d, --directory <path>', 'Project directory', '.')
   .option('--dry-run', 'Show what would change without writing')
   .option('--print', 'Print the rules to stdout instead of writing files')
+  .option('--hooks', 'Install the Claude Code hooks even if the project has no .claude/ folder yet')
+  .option('--skip-hooks', 'Do not install the Claude Code hooks')
+  .option('--remove-hooks', 'Remove APIX\'s Claude Code hooks (leaves your own hooks alone)')
+  .addHelpText('after', '\nHooks (Claude Code): before an edit, refuse one that writes a private key into code or a secret into a public variable; after an edit, tell the agent what apix scan found in that file. They run the APIX installed in the project and never block the session if APIX is missing.')
   .action(async (options) => {
     try {
+      const path = require('path');
+      const fs = require('fs');
+      const root = path.resolve(options.directory);
       const { writeRules } = await import('../agent-rules/rules-file');
+      const { installClaudeHooks, removeClaudeHooks, SETTINGS_PATH } = await import('../agent-rules/hooks');
       const { CHECKLIST } = await import('../agent-rules/checklist');
       if (options.print) {
         process.stdout.write(CHECKLIST);
         process.exit(0);
       }
-      const changes = writeRules(require('path').resolve(options.directory), undefined, options.dryRun);
-      for (const change of changes) {
-        const verb = change.action === 'unchanged' ? chalk.gray('unchanged') : chalk.green(change.action);
-        console.log(`  ${verb}  ${change.file}${options.dryRun ? chalk.gray(' (dry run)') : ''}`);
+      const dry = options.dryRun ? chalk.gray(' (dry run)') : '';
+      const show = (action: string, file: string) => {
+        const verb = action === 'unchanged' || action === 'absent' ? chalk.gray(action) : chalk.green(action);
+        console.log(`  ${verb}  ${file}${dry}`);
+      };
+      if (options.removeHooks) {
+        show(removeClaudeHooks(root, options.dryRun), `${SETTINGS_PATH} (APIX hooks)`);
+        process.exit(0);
       }
-      console.log(chalk.gray('\nYour own content in these files is untouched; APIX only manages the section between its markers.'));
+      for (const change of writeRules(root, undefined, options.dryRun)) show(change.action, change.file);
+      const wantsHooks = !options.skipHooks && (options.hooks || fs.existsSync(path.join(root, '.claude')));
+      if (wantsHooks) show(installClaudeHooks(root, options.dryRun), `${SETTINGS_PATH} (hooks)`);
+      console.log(chalk.gray('\nYour own content in these files is untouched; APIX only manages its marked section and its own hooks.'));
+      if (!wantsHooks && !options.skipHooks) console.log(chalk.gray('No .claude/ folder: Claude Code hooks not installed (add --hooks to install them).'));
       process.exit(0);
     } catch (error: any) {
       console.error(chalk.red(`❌ Writing rules failed: ${maskSecrets(String(error?.message ?? error))}`));
       process.exit(1);
     }
+  });
+
+program
+  .command('hook <event>', { hidden: true })
+  .description('Run inside a Claude Code hook (pre-tool-use, post-tool-use); reads the hook JSON on stdin')
+  .action(async (event) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+    const { runHook } = await import('../agent-rules/hook-runner');
+    const out = runHook(event, Buffer.concat(chunks).toString('utf8'));
+    if (out) process.stdout.write(out + '\n');
+    process.exit(0);
   });
 
 program.showHelpAfterError();

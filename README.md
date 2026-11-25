@@ -119,7 +119,13 @@ Full reference: [docs/commands.md](docs/commands.md).
 - `apix rules` writes web3 production rules for coding agents into
   `AGENTS.md` (plus `CLAUDE.md` and a Cursor rule when the project has
   them), between markers, without touching the rest of the file.
-  `apix rules --print` shows them first.
+  `apix rules --print` shows them first. When the project uses Claude Code
+  (a `.claude/` folder, or `--hooks`), it also installs two hooks: before
+  an edit, refuse one that writes a private key into code or a secret into
+  a public variable; after an edit, tell the agent what `apix scan` found
+  in that file. They run the APIX installed in the project, never block
+  the session when APIX is missing, and leave your own hooks alone
+  (`--remove-hooks` takes them out, `--skip-hooks` skips them).
 - `npm run demo:scan` builds a small demo app with planted problems to try
   both commands on.
 
