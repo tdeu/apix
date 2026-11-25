@@ -259,6 +259,7 @@ describe('apix scan: false positives seen on real repos', () => {
   });
 
   it('reports a public secret read in browser code once, not twice', () => {
+    // apix-ignore: planted example
     const root = project({ 'package.json': JSON.stringify({ dependencies: { vite: '7.0.0' } }), 'src/main.tsx': 'const s = import.meta.env.VITE_DROPBOX_CLIENT_SECRET;\n' });
     expect(rules(root)).toEqual(['secrets/secret-in-public-env']);
   });
