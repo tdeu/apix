@@ -24,11 +24,13 @@ const RAW_KEY_ASSIGNMENT = /(private[_-]?key|operator[_-]?key|signer[_-]?key|sec
 const exposedSecretVariable = /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC)_[A-Z0-9_]*(?:PRIVATE|SECRET|MNEMONIC|SEED_PHRASE|OPERATOR_KEY)[A-Z0-9_]*/g;
 const CLIENT_KEY_ACCESS = /process\.env\.[A-Z0-9_]*(?:PRIVATE_KEY|OPERATOR_KEY|SECRET|MNEMONIC)\b|import\.meta\.env\.[A-Z0-9_]*(?:PRIVATE|SECRET|MNEMONIC)\w*|PrivateKey\.from(?:String|StringED25519|StringECDSA|StringDer|Bytes)\s*\(/;
 const ENV_SECRET_LINE = /^\s*(?:export\s+)?([A-Z0-9_]*(?:PRIVATE_KEY|OPERATOR_KEY|SECRET|MNEMONIC|API_KEY)[A-Z0-9_]*)\s*=\s*(.*)$/;
+// Commented-out code is never bundled or run (a key written in a comment is still caught by keyInSource)
+const COMMENT_LINE = /^\s*(?:\/\/|\/?\*|#)/;
 const PLACEHOLDER = /^["']?(|your[_-].*|<.*>|x{3,}.*|changeme|replace[_-]?me|todo|placeholder.*|\$\{.*\})["']?$/i;
 /** Example values: elided ("302e02...", "sk-ant-…") or too short to be a real key */
 function looksLikePlaceholder(value: string): boolean {
   const bare = value.replace(/^["']|["']$/g, '');
-  return PLACEHOLDER.test(value) || /\.\.\.|…|xxxx|example|dummy|sample/i.test(bare) || bare.length < 20;
+  return PLACEHOLDER.test(value) || /\.\.\.|…|xxxx|example|dummy|sample|your|here|changeme|replace|<|>/i.test(bare) || bare.length < 20;
 }
 
 /** Replace any key-looking hex in a line by its first 6 characters */
@@ -63,6 +65,7 @@ function secretInPublicEnv(file: ScannedFile): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
   file.lines.forEach((line, index) => {
+    if (COMMENT_LINE.test(line)) return;
     for (const match of line.matchAll(exposedSecretVariable)) {
       const name = match[0];
       if (seen.has(name)) continue;
@@ -90,6 +93,7 @@ function keyInClientCode(file: ScannedFile): Finding[] {
   // A pages-router page may read keys inside getServerSideProps/getStaticProps, which never ship
   const serverDataPage = file.hasServerDataFunctions;
   file.lines.forEach((line, index) => {
+    if (COMMENT_LINE.test(line)) return;
     if (!CLIENT_KEY_ACCESS.test(line)) return;
     findings.push({
       rule: 'secrets/key-in-client-code',
@@ -170,8 +174,11 @@ export function secretRules(files: ScannedFile[], facts: ProjectFacts): Finding[
   const findings: Finding[] = [];
   for (const file of files) {
     if (!file.isEnv) findings.push(...keyInSource(file));
-    findings.push(...secretInPublicEnv(file));
-    findings.push(...keyInClientCode(file));
+    const publicEnv = secretInPublicEnv(file);
+    findings.push(...publicEnv);
+    // One problem, one finding: a public secret read in browser code is already reported above
+    const reported = new Set(publicEnv.map(f => f.line));
+    findings.push(...keyInClientCode(file).filter(f => !reported.has(f.line)));
     findings.push(...committedEnvFile(file, facts));
   }
   return findings;

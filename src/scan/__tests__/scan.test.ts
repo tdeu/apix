@@ -226,3 +226,40 @@ describe('apix scan: browser code is decided from the code', () => {
     expect(finding?.severity).toBe('warning');
   });
 });
+
+// False positives found by scanning 19 public Hedera repos (25 Nov 2026)
+describe('apix scan: false positives seen on real repos', () => {
+  it('ignores commented-out code in browser files', () => {
+    const root = project({ 'package.json': JSON.stringify({ dependencies: { next: '16.0.0' } }), 'src/Wallet.tsx': `'use client';\n// const k = PrivateKey.fromStringECDSA(process.env.HEDERA_PRIVATE_KEY);\n` });
+    expect(runScan(root).findings).toEqual([]);
+  });
+
+  it('does not flag key helpers that handle both ED25519 and ECDSA on purpose', () => {
+    const root = project({
+      'package.json': JSON.stringify({ dependencies: { ethers: '6.0.0' } }),
+      'src/keys.ts': `export const parse = (v: string, t: string) => t === 'ED25519' ? PrivateKey.fromStringED25519(v) : PrivateKey.fromStringECDSA(v);\n`,
+    });
+    expect(rules(root)).not.toContain('hedera/ed25519-with-evm');
+  });
+
+  it('does not treat payments to the app\'s own functions as hardcoded fees', () => {
+    const root = project({
+      'contracts/Hub.sol': `import "./IHederaTokenService.sol";\ncontract Hub { function f() external { this.subscribe{ value: 1e8 }(0); } }\n`,
+      'test/Hub.t.sol': `contract T { function t() public { hts.createFungibleToken{value: 1e8}(token, 0, 2); } }\n`,
+    });
+    expect(rules(root)).not.toContain('hedera/hardcoded-fee-in-contract');
+  });
+
+  it('treats "0xyour_private_key" in a committed example env file as a placeholder', () => {
+    const root = project({ '.env.docker.example': 'HEDERA_PRIVATE_KEY=0xyour_private_key_goes_here_please\n' });
+    git(root, 'init', '-q');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'init');
+    expect(rules(root)).not.toContain('secrets/env-file-committed');
+  });
+
+  it('reports a public secret read in browser code once, not twice', () => {
+    const root = project({ 'package.json': JSON.stringify({ dependencies: { vite: '7.0.0' } }), 'src/main.tsx': 'const s = import.meta.env.VITE_DROPBOX_CLIENT_SECRET;\n' });
+    expect(rules(root)).toEqual(['secrets/secret-in-public-env']);
+  });
+});

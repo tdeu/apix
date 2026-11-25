@@ -35,6 +35,13 @@
   A pages-router page that reads a key only warns when it defines
   `getServerSideProps`/`getStaticProps`.
 - `--sarif <file>`: SARIF 2.1.0 output for GitHub code scanning.
+- Tuned on 19 public Hedera repos: commented-out code is skipped in
+  browser and public-variable checks; key helpers that handle both ED25519
+  and ECDSA are not flagged; the hardcoded-fee check only looks at
+  token-creation calls to the token service, outside contract tests;
+  placeholders like `0xyour_private_key` are recognised; a public secret
+  read in browser code is reported once. Noise went from 74 findings in
+  8 repos to 18 in 2, all of them real or deliberate.
 - The scan's JSON is now `schemaVersion: 2` (adds `id`, `coverage`,
   `suppressed`, `staleAllowlistEntries`).
 
