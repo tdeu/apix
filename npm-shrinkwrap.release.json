@@ -9,6 +9,7 @@
       "version": "2.2.0",
       "dependencies": {
         "@anthropic-ai/sdk": "^0.122.0",
+        "@hiero-ledger/proto": "2.32.0",
         "@hiero-ledger/sdk": "2.90.0",
         "blessed": "^0.1.81",
         "chalk": "^4.1.2",
@@ -23,6 +24,7 @@
         "openai": "^6.49.0",
         "ora": "^5.4.1",
         "uuid": "^11.1.1",
+        "yaml": "2.9.1",
         "zod": "^4.6.7"
       },
       "engines": {
@@ -96,6 +98,44 @@
         "node": ">=6"
       }
     },
+    "node_modules/@grpc/proto-loader/node_modules/protobufjs": {
+      "version": "7.6.6",
+      "resolved": "https://registry.npmjs.org/protobufjs/-/protobufjs-7.6.6.tgz",
+      "integrity": "sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
+      "hasInstallScript": true,
+      "license": "BSD-3-Clause",
+      "dependencies": {
+        "@protobufjs/aspromise": "^1.1.2",
+        "@protobufjs/base64": "^1.1.2",
+        "@protobufjs/codegen": "^2.0.5",
+        "@protobufjs/eventemitter": "^1.1.1",
+        "@protobufjs/fetch": "^1.1.1",
+        "@protobufjs/float": "^1.0.2",
+        "@protobufjs/path": "^1.1.2",
+        "@protobufjs/pool": "^1.1.0",
+        "@protobufjs/utf8": "^1.1.1",
+        "@types/node": ">=13.7.0",
+        "long": "^5.3.2"
+      },
+      "engines": {
+        "node": ">=12.0.0"
+      }
+    },
+    "node_modules/@hiero-ledger/proto": {
+      "version": "2.32.0",
+      "resolved": "https://registry.npmjs.org/@hiero-ledger/proto/-/proto-2.32.0.tgz",
+      "integrity": "sha512-tyA4kcRhPM5lvLnpb1n3SDoyTfgnbwCEWk6U5rReWE20+Gjw+Cgx84gy2+FgZe9PPrp1gC791tD1tribxEf64g==",
+      "license": "Apache-2.0",
+      "dependencies": {
+        "long": "5.3.2"
+      },
+      "engines": {
+        "node": ">=10.0.0"
+      },
+      "peerDependencies": {
+        "protobufjs": "^8.6.6"
+      }
+    },
     "node_modules/@hiero-ledger/sdk": {
       "version": "2.90.0",
       "resolved": "https://registry.npmjs.org/@hiero-ledger/sdk/-/sdk-2.90.0.tgz",
@@ -142,21 +182,6 @@
         "expo-crypto": {
           "optional": true
         }
-      }
-    },
-    "node_modules/@hiero-ledger/sdk/node_modules/@hiero-ledger/proto": {
-      "version": "2.32.0",
-      "resolved": "https://registry.npmjs.org/@hiero-ledger/proto/-/proto-2.32.0.tgz",
-      "integrity": "sha512-tyA4kcRhPM5lvLnpb1n3SDoyTfgnbwCEWk6U5rReWE20+Gjw+Cgx84gy2+FgZe9PPrp1gC791tD1tribxEf64g==",
-      "license": "Apache-2.0",
-      "dependencies": {
-        "long": "5.3.2"
-      },
-      "engines": {
-        "node": ">=10.0.0"
-      },
-      "peerDependencies": {
-        "protobufjs": "^8.6.6"
       }
     },
     "node_modules/@hiero-ledger/sdk/node_modules/@noble/curves": {
@@ -1307,29 +1332,6 @@
       ],
       "license": "MIT"
     },
-    "node_modules/protobufjs": {
-      "version": "7.6.6",
-      "resolved": "https://registry.npmjs.org/protobufjs/-/protobufjs-7.6.6.tgz",
-      "integrity": "sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
-      "hasInstallScript": true,
-      "license": "BSD-3-Clause",
-      "dependencies": {
-        "@protobufjs/aspromise": "^1.1.2",
-        "@protobufjs/base64": "^1.1.2",
-        "@protobufjs/codegen": "^2.0.5",
-        "@protobufjs/eventemitter": "^1.1.1",
-        "@protobufjs/fetch": "^1.1.1",
-        "@protobufjs/float": "^1.0.2",
-        "@protobufjs/path": "^1.1.2",
-        "@protobufjs/pool": "^1.1.0",
-        "@protobufjs/utf8": "^1.1.1",
-        "@types/node": ">=13.7.0",
-        "long": "^5.3.2"
-      },
-      "engines": {
-        "node": ">=12.0.0"
-      }
-    },
     "node_modules/pump": {
       "version": "3.0.4",
       "resolved": "https://registry.npmjs.org/pump/-/pump-3.0.4.tgz",
@@ -1748,6 +1750,21 @@
       "license": "ISC",
       "engines": {
         "node": ">=10"
+      }
+    },
+    "node_modules/yaml": {
+      "version": "2.9.1",
+      "resolved": "https://registry.npmjs.org/yaml/-/yaml-2.9.1.tgz",
+      "integrity": "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==",
+      "license": "ISC",
+      "bin": {
+        "yaml": "bin.mjs"
+      },
+      "engines": {
+        "node": ">= 14.6"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/eemeli"
       }
     },
     "node_modules/yargs": {

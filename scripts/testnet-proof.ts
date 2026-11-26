@@ -32,6 +32,7 @@ import path from 'path';
 import type { HederaOperationsService } from '../src/services/hedera-operations';
 import { MAINNET_MIN_BALANCE_HBAR, resolveProofMode } from '../src/proof/proof-mode';
 import { maskSecrets } from '../src/utils/secrets';
+import { MirrorClient } from '../src/adapters/hedera';
 
 // The environment is loaded before hedera-operations, which reads
 // HEDERA_NETWORK when it is first required
@@ -58,7 +59,9 @@ const hederaOperations: HederaOperationsService = INSTALLED_ROOT
   ? require(path.join(INSTALLED_ROOT, 'dist', 'services', 'hedera-operations')).hederaOperations
   : require('../src/services/hedera-operations').hederaOperations;
 
-const MIRROR = `https://${NETWORK}.mirrornode.hedera.com/api/v1`;
+// Mirror reads go through the adapter's client (base URL per network, retries,
+// timeouts). poll() replaces the old local mirror() ingestion poller.
+const mirrorClient = new MirrorClient({ network: NETWORK });
 const HASHSCAN = `https://hashscan.io/${NETWORK}`;
 const TINYBARS_PER_HBAR = 100_000_000;
 
@@ -97,41 +100,8 @@ function masked(error: unknown): string {
   return maskSecrets(error instanceof Error ? error.message : String(error));
 }
 
-/** 0.0.123@1700000000.000000001 -> 0.0.123-1700000000-000000001 (mirror node form) */
-function mirrorTxId(transactionId: string): string {
-  const [account, time] = transactionId.split('@');
-  return `${account}-${time.replace('.', '-')}`;
-}
-
 async function sleep(ms: number): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/** GET from the mirror node, retrying while it hasn't ingested the record yet */
-async function mirror<T = any>(urlPath: string, ready: (body: T) => boolean = () => true, attempts = 20): Promise<T | null> {
-  for (let i = 0; i < attempts; i++) {
-    const response = await fetch(`${MIRROR}${urlPath}`);
-    if (response.ok) {
-      const body = (await response.json()) as T;
-      if (ready(body)) return body;
-    } else if (response.status !== 404) {
-      throw new Error(`mirror node ${urlPath}: HTTP ${response.status}`);
-    }
-    await sleep(3000);
-  }
-  return null;
-}
-
-/** Mirror record of a transaction: its result, consensus timestamp and charged fee */
-async function mirrorTransaction(transactionId: string): Promise<{ result: string; consensus: string; chargedFee?: number } | null> {
-  // One transaction ID can have several records: the transaction itself
-  // (nonce 0) and child records (nonce > 0), such as the zero-fee account
-  // update that completes a hollow account on its first transaction. The
-  // child can come first, so pick the record by nonce, not by position.
-  const isUserTransaction = (t: any): boolean => t.nonce === 0;
-  const body = await mirror<any>(`/transactions/${mirrorTxId(transactionId)}`, b => (b.transactions ?? []).some(isUserTransaction));
-  const tx = body?.transactions?.find(isUserTransaction);
-  return tx ? { result: tx.result, consensus: tx.consensus_timestamp, chargedFee: tx.charged_tx_fee } : null;
 }
 
 /** Checks the step's transaction on the mirror node; returns its consensus timestamp */
@@ -141,7 +111,7 @@ async function verifyTransaction(step: ProofStep, linkToTransaction: boolean): P
     step.mirrorVerified = false;
     return undefined;
   }
-  const tx = await mirrorTransaction(step.transactionId);
+  const tx = await mirrorClient.transaction(step.transactionId);
   if (!tx) {
     step.notes.push('transaction not found on the mirror node within 60s');
     step.mirrorVerified = false;
@@ -229,12 +199,11 @@ function sdkVersion(): string {
 
 /** Balance and key of an account, from the mirror node */
 async function mirrorAccount(accountId: string): Promise<{ balanceTinybar: number; keyType: string | null }> {
-  const response = await fetch(`${MIRROR}/accounts/${accountId}`);
-  if (!response.ok) throw new Error(`mirror node /accounts/${accountId}: HTTP ${response.status}`);
-  const body: any = await response.json();
-  const balance = body.balance?.balance;
+  const result = await mirrorClient.get<any>(`/accounts/${accountId}`);
+  if (result.state !== 'ok') throw new Error(`mirror node /accounts/${accountId}: ${result.state === 'not-found' ? 'not found' : result.reason}`);
+  const balance = result.body.balance?.balance;
   if (typeof balance !== 'number') throw new Error(`mirror node /accounts/${accountId}: no balance in the response`);
-  return { balanceTinybar: balance, keyType: body.key?._type ?? null };
+  return { balanceTinybar: balance, keyType: result.body.key?._type ?? null };
 }
 
 /**
@@ -283,7 +252,7 @@ async function mainnetProof(): Promise<void> {
       step.transactionId = result.transactionId;
       step.hashscan = `${HASHSCAN}/token/${tokenId}`;
       await verifyTransaction(step, false);
-      const token = await mirror<any>(`/tokens/${tokenId}`);
+      const token = await mirrorClient.poll<any>(`/tokens/${tokenId}`);
       if (!token) throw new Error('token not found on the mirror node within 60s');
       const checks = {
         name: token.name === 'APIX Mainnet Proof' && token.symbol === 'APIXM',
@@ -309,7 +278,7 @@ async function mainnetProof(): Promise<void> {
       step.transactionId = result.transactionId;
       step.notes.push(`receipt: new total supply ${result.details?.totalSupply}`);
       await verifyTransaction(step, true);
-      const token = await mirror<any>(`/tokens/${id}`, b => b.total_supply === '1100');
+      const token = await mirrorClient.poll<any>(`/tokens/${id}`, b => b.total_supply === '1100');
       step.notes.push(`mirror: total supply ${token ? token.total_supply : 'not 1100 within 60s'}`);
       if (!token) step.mirrorVerified = false;
     }),
@@ -322,7 +291,7 @@ async function mainnetProof(): Promise<void> {
       step.transactionId = result.transactionId;
       step.hashscan = `${HASHSCAN}/topic/${topicId}`;
       await verifyTransaction(step, false);
-      const topic = await mirror<any>(`/topics/${topicId}`);
+      const topic = await mirrorClient.poll<any>(`/topics/${topicId}`);
       step.notes.push(topic ? `mirror: topic memo "${topic.memo}"` : 'topic not found on the mirror node within 60s');
       if (!topic || topic.memo !== 'APIX mainnet proof') step.mirrorVerified = false;
     }),
@@ -335,7 +304,7 @@ async function mainnetProof(): Promise<void> {
       step.transactionId = result.transactionId;
       step.notes.push(`receipt: sequence ${result.details?.sequenceNumber}`);
       const consensus = await verifyTransaction(step, true);
-      const found = consensus ? await mirror<any>(`/topics/${id}/messages?timestamp=${consensus}`, b => (b.messages?.length ?? 0) > 0) : null;
+      const found = consensus ? await mirrorClient.poll<any>(`/topics/${id}/messages?timestamp=${consensus}`, b => (b.messages?.length ?? 0) > 0) : null;
       const stored = found?.messages?.[0];
       const content = stored ? Buffer.from(stored.message, 'base64').toString('utf8') : undefined;
       step.notes.push(`mirror: ${stored ? `sequence ${stored.sequence_number} = ${JSON.stringify(content)}` : 'message not found'}`);
@@ -418,7 +387,7 @@ async function main(): Promise<void> {
     step.hashscan = `${HASHSCAN}/token/${tokenId}`;
     step.notes.push(`created via ${result.details?.method}; library link ${result.explorerUrl}`);
     await verifyTransaction(step, false);
-    const token = await mirror<any>(`/tokens/${tokenId}`);
+    const token = await mirrorClient.poll<any>(`/tokens/${tokenId}`);
     if (!token) throw new Error('token not found on the mirror node within 60s');
     const checks = {
       treasury: token.treasury_account_id === operator,
@@ -444,7 +413,7 @@ async function main(): Promise<void> {
       step.transactionId = result.transactionId;
       step.notes.push(`receipt: new total supply ${result.details?.totalSupply}`);
       await verifyTransaction(step, true);
-      const token = await mirror<any>(`/tokens/${id}`, b => b.total_supply === '105000');
+      const token = await mirrorClient.poll<any>(`/tokens/${id}`, b => b.total_supply === '105000');
       step.notes.push(`mirror: total supply ${token ? token.total_supply : 'not 105000 within 60s'}`);
       if (!token) step.mirrorVerified = false;
     });
@@ -457,7 +426,7 @@ async function main(): Promise<void> {
       step.entityId = id;
       step.transactionId = result.transactionId;
       await verifyTransaction(step, true);
-      const balances = await mirror<any>(`/tokens/${id}/balances?account.id=${to}`, b => (b.balances?.[0]?.balance ?? 0) > 0);
+      const balances = await mirrorClient.poll<any>(`/tokens/${id}/balances?account.id=${to}`, b => (b.balances?.[0]?.balance ?? 0) > 0);
       const balance = balances?.balances?.[0]?.balance;
       step.notes.push(`mirror: recipient balance ${balance ?? 'not found'} (expected 1000)`);
       if (balance !== 1000) step.mirrorVerified = false;
@@ -475,7 +444,7 @@ async function main(): Promise<void> {
     step.hashscan = `${HASHSCAN}/topic/${topicId}`;
     step.notes.push(`library link ${result.explorerUrl}`);
     await verifyTransaction(step, false);
-    const topic = await mirror<any>(`/topics/${topicId}`);
+    const topic = await mirrorClient.poll<any>(`/topics/${topicId}`);
     step.notes.push(topic ? `mirror: topic memo "${topic.memo}"` : 'topic not found on the mirror node within 60s');
     if (!topic) step.mirrorVerified = false;
   });
@@ -491,7 +460,7 @@ async function main(): Promise<void> {
       step.notes.push(`receipt: sequence ${result.details?.sequenceNumber}`);
       const consensus = await verifyTransaction(step, true);
       // Found by consensus timestamp, so an earlier failed message doesn't shift the lookup
-      const found = consensus ? await mirror<any>(`/topics/${id}/messages?timestamp=${consensus}`, b => (b.messages?.length ?? 0) > 0) : null;
+      const found = consensus ? await mirrorClient.poll<any>(`/topics/${id}/messages?timestamp=${consensus}`, b => (b.messages?.length ?? 0) > 0) : null;
       const stored = found?.messages?.[0];
       const content = stored ? Buffer.from(stored.message, 'base64').toString('utf8') : undefined;
       step.notes.push(`mirror: ${stored ? `sequence ${stored.sequence_number} = ${JSON.stringify(content)}` : 'message not found'}`);
@@ -518,7 +487,7 @@ async function main(): Promise<void> {
       step.hashscan = `${HASHSCAN}/contract/${contractId}`;
       step.notes.push(`library link ${result.explorerUrl}`);
       await verifyTransaction(step, false);
-      const contract = await mirror<any>(`/contracts/${contractId}`);
+      const contract = await mirrorClient.poll<any>(`/contracts/${contractId}`);
       step.notes.push(contract ? `mirror: contract ${contract.contract_id}, evm ${contract.evm_address}` : 'contract not found on the mirror node within 60s');
       if (!contract) step.mirrorVerified = false;
     });
@@ -544,14 +513,9 @@ async function main(): Promise<void> {
       if (read.value !== value) throw new Error(`get() returned ${JSON.stringify(read.value)}, expected ${JSON.stringify(value)}`);
 
       // Independent check through the mirror node's eth_call
-      const response = await fetch(`${MIRROR}/contracts/call`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ to: require_(evmAddress, 'EVM address'), data: `0x${compiled!.selectors['get()']}`, block: 'latest' }),
-      });
-      const body: any = await response.json();
-      const stored = response.ok ? decodeAbiString(body.result ?? '') : undefined;
-      step.notes.push(`mirror eth_call: get() = ${stored === undefined ? `HTTP ${response.status}` : JSON.stringify(stored)}`);
+      const call = await mirrorClient.post<any>('/contracts/call', { to: require_(evmAddress, 'EVM address'), data: `0x${compiled!.selectors['get()']}`, block: 'latest' });
+      const stored = call.state === 'ok' ? decodeAbiString(call.body.result ?? '') : undefined;
+      step.notes.push(`mirror eth_call: get() = ${stored === undefined ? (call.state === 'error' ? call.reason : call.state) : JSON.stringify(stored)}`);
       step.mirrorVerified = stored === value;
     });
   }

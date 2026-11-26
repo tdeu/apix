@@ -17,7 +17,7 @@ import { ALLOWLIST_PATH } from '../scan/allowlist';
 export const MARKER = '<!-- apix-scan -->';
 const MAX_ROWS = 25;
 
-const ICON = { blocker: '🔴', warning: '🟡', info: '🔵' } as const;
+export const ICON = { blocker: '🔴', warning: '🟡', info: '🔵' } as const;
 
 function escapeCell(text: string): string {
   return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
@@ -26,6 +26,17 @@ function escapeCell(text: string): string {
 function where(f: Finding): string {
   if (!f.file) return 'repository';
   return `\`${f.file}${f.line ? `:${f.line}` : ''}\``;
+}
+
+/** A Markdown table of findings (shared by the scan comment and the combined CI comment) */
+export function findingsTable(findings: Finding[], max = MAX_ROWS): string[] {
+  if (findings.length === 0) return [];
+  const lines = ['| | Problem | Where | Fix |', '|---|---|---|---|'];
+  for (const f of findings.slice(0, max)) {
+    lines.push(`| ${ICON[f.severity]} | ${escapeCell(f.title)} | ${where(f)} | ${escapeCell(f.fix)} |`);
+  }
+  if (findings.length > max) lines.push('', `…and ${findings.length - max} more in the job log.`);
+  return lines;
 }
 
 export function renderComment(result: ScanResult): string {
@@ -40,13 +51,7 @@ export function renderComment(result: ScanResult): string {
   const partial = c.truncated || c.skipped.length > 0;
   lines.push('', `<sub>Scanned ${c.filesScanned} of ${c.filesFound} files${result.gitHistoryChecked ? (result.gitHistoryShallow ? ' and recent git history (shallow checkout: use `fetch-depth: 0` for all of it)' : ' and git history') : ''}${partial ? ' · **partial scan**, see `coverage.skipped` in the job log' : ''}.</sub>`);
 
-  if (result.findings.length) {
-    lines.push('', '| | Problem | Where | Fix |', '|---|---|---|---|');
-    for (const f of result.findings.slice(0, MAX_ROWS)) {
-      lines.push(`| ${ICON[f.severity]} | ${escapeCell(f.title)} | ${where(f)} | ${escapeCell(f.fix)} |`);
-    }
-    if (result.findings.length > MAX_ROWS) lines.push('', `…and ${result.findings.length - MAX_ROWS} more in the job log.`);
-  }
+  if (result.findings.length) lines.push('', ...findingsTable(result.findings));
 
   const accepted = result.suppressed.filter(s => s.by === 'allowlist').length;
   const footer: string[] = [];
@@ -69,7 +74,7 @@ async function github(path: string, init: RequestInit = {}): Promise<Response> {
   });
 }
 
-export async function upsertComment(body: string): Promise<'created' | 'updated' | 'skipped'> {
+export async function upsertComment(body: string, marker: string = MARKER): Promise<'created' | 'updated' | 'skipped'> {
   const repo = process.env.GITHUB_REPOSITORY;
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!process.env.GITHUB_TOKEN || !repo || !eventPath) return 'skipped';
@@ -79,7 +84,7 @@ export async function upsertComment(body: string): Promise<'created' | 'updated'
 
   const list = await github(`/repos/${repo}/issues/${number}/comments?per_page=100`);
   if (!list.ok) return 'skipped';
-  const existing = ((await list.json()) as Array<{ id: number; body?: string }>).find(c => c.body?.includes(MARKER));
+  const existing = ((await list.json()) as Array<{ id: number; body?: string }>).find(c => c.body?.includes(marker));
   const response = existing
     ? await github(`/repos/${repo}/issues/comments/${existing.id}`, { method: 'PATCH', body: JSON.stringify({ body }) })
     : await github(`/repos/${repo}/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body }) });

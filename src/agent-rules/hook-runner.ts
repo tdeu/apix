@@ -8,6 +8,8 @@
 import * as path from 'path';
 import { DER_PRIVATE_KEY, RAW_KEY_ASSIGNMENT, exposedSecretVariable } from '../scan/rules/secrets';
 import { runScan } from '../scan';
+import { validateMap } from '../map';
+import { MAP_FILENAMES } from '../map/parse';
 
 export interface HookInput {
   hook_event_name?: string;
@@ -52,18 +54,45 @@ export function preToolUseVerdict(input: HookInput): string | null {
   return null;
 }
 
+/** `apix map validate` findings/errors for the map file the agent just changed */
+function mapNote(root: string): string[] {
+  const result = validateMap(root);
+  if (!result.valid) {
+    const lines = result.errors.slice(0, 5).map(e => `- INVALID ${e.message}${e.line ? ` (apix.yaml:${e.line})` : ''}`);
+    if (result.errors.length > 5) lines.push(`- …and ${result.errors.length - 5} more: run \`apix map validate\`.`);
+    return [`apix.yaml is not valid (${result.errors.length} problem${result.errors.length === 1 ? '' : 's'}). Fix it before relying on the map.`, ...lines];
+  }
+  const serious = result.findings.filter(f => f.severity !== 'info');
+  if (serious.length === 0) return [];
+  const lines = serious.slice(0, 5).map(f => `- ${f.severity.toUpperCase()} ${f.title} (apix.yaml:${f.line ?? '?'}): ${f.fix}`);
+  if (serious.length > 5) lines.push(`- …and ${serious.length - 5} more: run \`apix map validate\`.`);
+  return [`apix.yaml review found ${serious.length} authority problem${serious.length === 1 ? '' : 's'}:`, ...lines];
+}
+
 /** Findings in the file the agent just changed, as a note for the agent, or null */
 export function postToolUseNote(input: HookInput, root: string): string | null {
   const filePath = input.tool_input?.file_path;
   if (!filePath) return null;
   const rel = path.relative(root, path.resolve(root, filePath)).split(path.sep).join('/');
   if (rel.startsWith('..')) return null;
+
   const result = runScan(root, { history: false });
   const mine = result.findings.filter(f => f.file === rel && f.severity !== 'info');
-  if (mine.length === 0) return null;
-  const lines = mine.slice(0, 5).map(f => `- ${f.severity.toUpperCase()} ${f.title} (${rel}:${f.line ?? '?'}): ${f.fix}`);
-  if (mine.length > 5) lines.push(`- …and ${mine.length - 5} more: run \`apix scan\`.`);
-  return [`APIX found ${mine.length} problem${mine.length === 1 ? '' : 's'} in the file you just changed. Fix blockers before continuing; do not silence them with apix-ignore.`, ...lines].join('\n');
+
+  const sections: string[] = [];
+  if (mine.length > 0) {
+    const lines = mine.slice(0, 5).map(f => `- ${f.severity.toUpperCase()} ${f.title} (${rel}:${f.line ?? '?'}): ${f.fix}`);
+    if (mine.length > 5) lines.push(`- …and ${mine.length - 5} more: run \`apix scan\`.`);
+    sections.push([`APIX found ${mine.length} problem${mine.length === 1 ? '' : 's'} in the file you just changed. Fix blockers before continuing; do not silence them with apix-ignore.`, ...lines].join('\n'));
+  }
+
+  // When the production map itself was edited, also run `apix map validate` on it
+  if (MAP_FILENAMES.includes(path.basename(rel))) {
+    const map = mapNote(root);
+    if (map.length > 0) sections.push(map.join('\n'));
+  }
+
+  return sections.length > 0 ? sections.join('\n\n') : null;
 }
 
 export function runHook(event: string, stdin: string, env: NodeJS.ProcessEnv = process.env): string {

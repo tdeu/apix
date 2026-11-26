@@ -99,7 +99,11 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
     gitHistoryShallow: checkHistory && facts.isShallow,
     findings,
     suppressed,
-    staleAllowlistEntries: [...allowlist.entries.keys()].filter(id => !matchedAllowlist.has(id)).sort(),
+    // An entry for a check that did not run (git history with --no-history) is not stale
+    staleAllowlistEntries: [...allowlist.entries.values()]
+      .filter(entry => !matchedAllowlist.has(entry.id) && (checkHistory || entry.rule !== 'secrets/key-in-git-history'))
+      .map(entry => entry.id)
+      .sort(),
     summary: summarize(findings),
   };
 }

@@ -97,10 +97,10 @@ From one run in Phase 4 of the revival, on a Windows 10 laptop with about
 
 Full reference: [docs/commands.md](docs/commands.md).
 
-**No keys needed:** `apix scan`, `apix rules`, `apix analyze`,
-`apix add <integration>`, `apix init`, `apix status`, `apix health`,
-`apix logs`, `apix last-error`, `apix debug-info`, `apix --help`,
-`apix --version`.
+**No keys needed:** `apix scan`, `apix rules`, `apix map validate`,
+`apix map schema`, `apix check`, `apix analyze`, `apix add <integration>`,
+`apix init`, `apix status`, `apix health`, `apix logs`, `apix last-error`,
+`apix debug-info`, `apix --help`, `apix --version`.
 
 **Production checks (new, no keys or network):**
 
@@ -126,15 +126,29 @@ Full reference: [docs/commands.md](docs/commands.md).
   in that file. They run the APIX installed in the project, never block
   the session when APIX is missing, and leave your own hooks alone
   (`--remove-hooks` takes them out, `--skip-hooks` skips them).
+- The **production map** ([`apix.yaml`](docs/map.md)) declares who holds
+  which key or role on-chain. `apix map validate` checks it is coherent and
+  reviews it for authority risks (single-key admin/upgrade, the
+  admin+upgrade-no-timelock "Wasabi" blocker, agents without limits), each
+  problem on its line; `apix map schema` prints the JSON Schema for editor
+  autocomplete. `apix check --network testnet` reads the chain through the
+  public mirror node (no keys) and reports where the chain disagrees with
+  the map — a key held by someone other than declared, a key set where the
+  map says `none`, a declared multisig that is a single key on-chain — and
+  reports whatever it could not read rather than counting it as a match.
 - **In CI:** this repository is also a GitHub Action. In a workflow with
   `pull-requests: write`, add `uses: tdeu/apix@<commit>` after
-  `actions/checkout` (with `fetch-depth: 0` to search all history): it
-  posts one comment per pull request, updated in place, and fails the check
-  on blockers (`fail-on: warning` to also fail on warnings; `sarif: <path>`
-  to write SARIF for code scanning). See
+  `actions/checkout` (with `fetch-depth: 0` to search all history): it runs
+  `scan`, and — when an `apix.yaml` is present — `map validate` and `check`,
+  then posts one comment per pull request (updated in place) with a section
+  each, and fails the check on blockers from any of the three. The
+  `networks` input picks the networks for `check` (default `testnet`;
+  mainnet only when listed); an unreachable mirror node fails closed.
+  `fail-on: warning` also fails on warnings, `sarif: <path>` writes SARIF
+  for code scanning. See
   [.github/workflows/apix-scan.yml](.github/workflows/apix-scan.yml).
-- `npm run demo:scan` builds a small demo app with planted problems to try
-  both commands on.
+- `npm run demo:scan` builds a small demo app (with an `apix.yaml`) and
+  planted problems to try these commands on.
 
 **Needs Hedera credentials** (`HEDERA_ACCOUNT_ID`, `HEDERA_PRIVATE_KEY`):
 `apix validate` (a local check, no network call), `apix create-token`, and

@@ -118,7 +118,8 @@ program
     setupLogging(options);
 
     // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
-    if (!options.quiet && !actionCommand.opts().json && actionCommand.name() !== 'hook') {
+    const pureJsonCommand = actionCommand.name() === 'hook' || actionCommand.name() === 'schema';
+    if (!options.quiet && !actionCommand.opts().json && !pureJsonCommand) {
       console.log(chalk.bold('APIX'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
         console.log(chalk.gray('Hedera integrations for Next.js apps\n'));
@@ -732,6 +733,104 @@ program
     } catch (error: any) {
       console.error(chalk.red(`❌ Writing rules failed: ${maskSecrets(String(error?.message ?? error))}`));
       process.exit(1);
+    }
+  });
+
+program
+  .command('map')
+  .description('Work with the production map (apix.yaml): the reviewed file that declares who may do what on-chain');
+
+const mapCommand = program.commands.find((command) => command.name() === 'map')!;
+
+mapCommand
+  .command('validate')
+  .description('Check apix.yaml is coherent and review it for authority risks (no keys or network needed)')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .addHelpText('after', '\nExit codes: 0 = valid, no blockers; 1 = valid but has blockers; 2 = the map is missing or invalid.')
+  .action(async (options) => {
+    try {
+      const { validateMap, mapExitCode } = await import('../map');
+      const result = validateMap(options.directory);
+      if (options.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      } else {
+        const { formatMapValidate } = await import('../map/report');
+        console.log(formatMapValidate(result));
+      }
+      process.exit(mapExitCode(result));
+    } catch (error: any) {
+      const message = maskSecrets(String(error?.message ?? error));
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'map-validate', error: message }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ map validate failed: ${message}`));
+      }
+      process.exit(2);
+    }
+  });
+
+mapCommand
+  .command('schema')
+  .description('Print the production map JSON Schema (also committed as apix.schema.json for editor autocomplete)')
+  .action(async () => {
+    const { jsonSchema } = await import('../map');
+    process.stdout.write(JSON.stringify(jsonSchema(), null, 2) + '\n');
+    process.exit(0);
+  });
+
+program
+  .command('check')
+  .description('Compare the production map (apix.yaml) with the chain and report where they disagree (read-only)')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
+  .requiredOption('--network <network>', 'Network to check against: testnet or mainnet')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .option('--strict', 'Also exit 1 on warnings, not only on blockers')
+  .option('--sarif <file>', 'Also write the findings as SARIF 2.1.0 (for GitHub code scanning)')
+  .option('--write [file]', 'Also write a byte-stable JSON result (default apix.check.<network>.json)')
+  .addHelpText('after', '\nExit codes: 0 = the chain matches the map, 1 = blockers (or warnings with --strict), 2 = the map is invalid/missing or the network is wrong.\nReads are public mirror-node GETs: no keys, no transactions. Whatever cannot be read is reported, never counted as a match.')
+  .action(async (options) => {
+    const fs = require('fs');
+    const path = require('path');
+    try {
+      const network = options.network;
+      if (network !== 'testnet' && network !== 'mainnet') {
+        throw new Error(`--network must be "testnet" or "mainnet", not "${network}".`);
+      }
+      const { runCheck, checkExitCode, checkArtifactPath, toArtifact, canonicalJson } = await import('../check');
+      const outcome = await runCheck(options.directory, network);
+
+      if (outcome.kind === 'checked') {
+        if (options.sarif) {
+          const { toSarif } = await import('../scan/sarif');
+          fs.writeFileSync(options.sarif, JSON.stringify(toSarif(outcome.result, packageJson.version), null, 2) + '\n');
+        }
+        if (options.write) {
+          const file = typeof options.write === 'string' ? options.write : checkArtifactPath(options.directory, network);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, canonicalJson(toArtifact(outcome.result)));
+          if (!options.json) console.log(chalk.gray(`Wrote ${file}`));
+        }
+      }
+
+      if (options.json) {
+        const payload = outcome.kind === 'checked'
+          ? outcome.result
+          : { schemaVersion: 1, command: 'check', map: outcome.map, valid: false, errors: outcome.errors };
+        process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
+      } else {
+        const { formatCheck } = await import('../check/report');
+        console.log(formatCheck(outcome));
+      }
+      process.exit(checkExitCode(outcome, options.strict));
+    } catch (error: any) {
+      const message = maskSecrets(String(error?.message ?? error));
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'check', error: message }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ check failed: ${message}`));
+      }
+      process.exit(2);
     }
   });
 

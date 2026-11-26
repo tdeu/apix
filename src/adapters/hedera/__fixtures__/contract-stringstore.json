@@ -1,0 +1,8 @@
+{
+  "contract_id": "0.0.10783827",
+  "evm_address": "0x0000000000000000000000000000000000a48c53",
+  "admin_key": {
+    "_type": "ProtobufEncoded",
+    "key": "0a0518d3989205"
+  }
+}

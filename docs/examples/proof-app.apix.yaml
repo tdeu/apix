@@ -1,0 +1,37 @@
+# Production map for APIX's own testnet proof run (docs/testnet-proof.json).
+# These are the real testnet accounts, token and contract the proof created,
+# described as they actually are. `apix check --network testnet` compares this
+# with the chain; `apix map validate` reviews it for authority risks.
+apix: 1
+project: apix-testnet-proof
+networks: [testnet]
+
+holders:
+  # The operator ran the proof and holds the token's admin and supply keys.
+  operator: { kind: service, account: { testnet: 0.0.10780747 } }
+  # The account the proof transferred APIXP to.
+  recipient: { kind: person, account: { testnet: 0.0.10777128 } }
+
+tokens:
+  APIXP:
+    id: { testnet: 0.0.10783823 }
+    # As created in the proof: the operator holds admin and supply; nothing else is set.
+    keys:
+      admin: operator
+      supply: operator
+      kyc: none
+      freeze: none
+      wipe: none
+      pause: none
+      fee_schedule: none
+      metadata: none
+
+contracts:
+  StringStore:
+    id: { testnet: 0.0.10783827 }
+    # Deployed without an admin key and not behind a proxy: immutable.
+    admin_key: none
+    upgrade: none
+
+alerts:
+  slack: "#ops"
