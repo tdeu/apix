@@ -118,7 +118,8 @@ program
     setupLogging(options);
 
     // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
-    if (!options.quiet && !actionCommand.opts().json && actionCommand.name() !== 'hook') {
+    const pureJsonCommand = actionCommand.name() === 'hook' || actionCommand.name() === 'schema';
+    if (!options.quiet && !actionCommand.opts().json && !pureJsonCommand) {
       console.log(chalk.bold('APIX'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
         console.log(chalk.gray('Hedera integrations for Next.js apps\n'));
@@ -733,6 +734,47 @@ program
       console.error(chalk.red(`❌ Writing rules failed: ${maskSecrets(String(error?.message ?? error))}`));
       process.exit(1);
     }
+  });
+
+const mapCommand = program
+  .command('map')
+  .description('Work with the production map (apix.yaml): the reviewed file that declares who may do what on-chain');
+
+mapCommand
+  .command('validate')
+  .description('Check apix.yaml is coherent and review it for authority risks (no keys or network needed)')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .addHelpText('after', '\nExit codes: 0 = valid, no blockers; 1 = valid but has blockers; 2 = the map is missing or invalid.')
+  .action(async (options) => {
+    try {
+      const { validateMap, mapExitCode } = await import('../map');
+      const result = validateMap(options.directory);
+      if (options.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      } else {
+        const { formatMapValidate } = await import('../map/report');
+        console.log(formatMapValidate(result));
+      }
+      process.exit(mapExitCode(result));
+    } catch (error: any) {
+      const message = maskSecrets(String(error?.message ?? error));
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'map-validate', error: message }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ map validate failed: ${message}`));
+      }
+      process.exit(2);
+    }
+  });
+
+mapCommand
+  .command('schema')
+  .description('Print the production map JSON Schema (also committed as apix.schema.json for editor autocomplete)')
+  .action(async () => {
+    const { jsonSchema } = await import('../map');
+    process.stdout.write(JSON.stringify(jsonSchema(), null, 2) + '\n');
+    process.exit(0);
   });
 
 program

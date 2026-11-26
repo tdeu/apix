@@ -1,0 +1,22 @@
+apix: 1
+project: clean-app
+networks: [testnet]
+holders:
+  board: { kind: multisig, threshold: 2, members: [a, b], account: { testnet: 0.0.100 } }
+  a: { kind: person, account: { testnet: 0.0.101 } }
+  b: { kind: person, account: { testnet: 0.0.102 } }
+  signer: { kind: service, account: { testnet: 0.0.199 } }
+  bot:
+    kind: agent
+    via: signer
+    limits:
+      - { action: mint, token: TKN, max: 100, per: day }
+tokens:
+  TKN:
+    id: { testnet: 0.0.200 }
+    keys: { admin: board, supply: signer }
+contracts:
+  Market:
+    id: { testnet: 0.0.300 }
+    admin_key: board
+    upgrade: { by: board, timelock: 48h }

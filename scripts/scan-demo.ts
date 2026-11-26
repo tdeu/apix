@@ -24,6 +24,37 @@ const files: Record<string, string> = {
     dependencies: { next: '16.0.0', react: '19.0.0', '@hiero-ledger/sdk': '2.90.0', ethers: '6.13.0' },
   }, null, 2) + '\n',
   '.gitignore': 'node_modules\n.next\n.env.local\n',
+  // The production map, with planted authority problems for `apix map validate`:
+  // CREDIT's admin is a person (warning) and supply is a person (warning), and
+  // the Marketplace names one person as both admin and upgrade with no timelock
+  // (the "Wasabi" blocker).
+  'apix.yaml': [
+    'apix: 1',
+    'project: carbon-credits',
+    'networks: [testnet, mainnet]',
+    'holders:',
+    '  treasury: { kind: multisig, threshold: 2, members: [awa, mei], account: { testnet: 0.0.5123400 } }',
+    '  awa: { kind: person, account: { testnet: 0.0.5123401 } }',
+    '  mei: { kind: person, account: { testnet: 0.0.5123402 } }',
+    '  signer: { kind: service, account: { testnet: 0.0.5123499 } }',
+    '  credit-issuer:',
+    '    kind: agent',
+    '    via: signer',
+    '    limits:',
+    '      - { action: mint, token: CREDIT, max: 10000, per: day }',
+    'tokens:',
+    '  CREDIT:',
+    '    id: { testnet: 0.0.5200001 }',
+    '    keys: { admin: awa, supply: mei, kyc: mei, pause: treasury }',
+    'contracts:',
+    '  Marketplace:',
+    '    id: { testnet: 0.0.5200010 }',
+    '    admin_key: awa',
+    '    upgrade: { by: awa }',
+    'alerts:',
+    '  slack: "#ops"',
+    '',
+  ].join('\n'),
   // Committed by mistake, with a real-looking key
   '.env': `HEDERA_ACCOUNT_ID=0.0.5123456\nHEDERA_PRIVATE_KEY=${fakeKey()}\nHEDERA_NETWORK=testnet\n`,
   // Not committed, but the public prefix ships it to every browser
@@ -116,4 +147,5 @@ console.log(`Demo app created at ${root}\n`);
 console.log('Try:');
 console.log(`  npx ts-node --transpile-only src/cli/index.ts scan -d ${root}`);
 console.log(`  npx ts-node --transpile-only src/cli/index.ts scan -d ${root} --json`);
+console.log(`  npx ts-node --transpile-only src/cli/index.ts map validate -d ${root}`);
 console.log(`  npx ts-node --transpile-only src/cli/index.ts rules -d ${root}`);

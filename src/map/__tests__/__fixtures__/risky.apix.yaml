@@ -1,0 +1,24 @@
+apix: 1
+project: carbon-credits
+networks: [testnet, mainnet]
+holders:
+  treasury: { kind: multisig, threshold: 2, members: [awa, mei], account: { testnet: 0.0.5123400 } }
+  awa: { kind: person, account: { testnet: 0.0.5123401 } }
+  mei: { kind: person, account: { testnet: 0.0.5123402 } }
+  signer: { kind: service, account: { testnet: 0.0.5123499 } }
+  credit-issuer:
+    kind: agent
+    via: signer
+    limits:
+      - { action: mint, token: CREDIT, max: 10000, per: day }
+tokens:
+  CREDIT:
+    id: { testnet: 0.0.5200001 }
+    keys: { admin: awa, supply: mei, kyc: mei, pause: treasury }
+contracts:
+  Marketplace:
+    id: { testnet: 0.0.5200010 }
+    admin_key: awa
+    upgrade: { by: awa }
+alerts:
+  slack: "#ops"
