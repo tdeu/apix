@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### Added: the production map and the chain check
+
+- The production map ([`apix.yaml`](docs/map.md)): one reviewed file that
+  declares who holds which key or role on-chain (holders — person, multisig,
+  service, agent — tokens and their key roles, contracts with their admin key
+  and upgrade right).
+- `apix map validate`: checks the map is coherent — unknown fields, holders
+  that don't exist, a multisig threshold above its members, an agent `via` a
+  non-service, a limit on an unknown token, an id on an undeclared network —
+  each error on its line and column, then reviews a valid map for authority
+  risks (single-key admin/upgrade, the admin+upgrade-no-timelock "Wasabi"
+  blocker, an agent with no limits, a supply key held by a person). Exit codes
+  0 / 1 (blockers) / 2 (invalid or missing).
+- `apix map schema`: prints the map's JSON Schema, also committed as
+  `apix.schema.json` for editor autocomplete.
+- `apix check --network testnet|mainnet`: compares the map with the chain,
+  read-only through the public mirror node (no keys, no transactions), and
+  reports where they disagree — a key held by someone other than declared, a
+  key set where the map says `none`, a declared multisig that is a single key
+  on-chain, an entity missing on the network, a declared key missing on-chain.
+  Threshold and contract-id keys are decoded; a contract whose admin key is its
+  own id is reported as "controlled by itself". Whatever cannot be read is a
+  finding, never a silent match. `--write` saves a byte-stable result to
+  `apix/check.<network>.json`; `--sarif` and `--json` as for `scan`.
+- The chain adapter is behind a chain-independent interface (an EVM adapter can
+  follow); Hedera is the first implementation.
+- The GitHub Action now runs `scan` + `map validate` + `check` and posts one
+  comment with a section each, failing on blockers from any of the three; a
+  `networks` input selects the networks for `check` (default `testnet`), and an
+  unreachable mirror node fails the check closed.
+- The Claude Code PostToolUse hook also runs `apix map validate` when the agent
+  edits `apix.yaml`.
+
 ### Added: production checks for coding-agent workflows
 
 - `apix scan`: repo-side checks that need no keys and no network. Secrets:

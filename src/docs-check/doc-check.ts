@@ -34,7 +34,7 @@ export function readCliSpec(source = fs.readFileSync(path.join(REPO_ROOT, 'src/c
   // its .option() calls, up to the next `program` statement
   const blocks = source.split(/\nprogram\s*\n/);
   const header = blocks.shift() ?? '';
-  for (const match of header.matchAll(/\.option\(\s*'([^']+)'/g)) {
+  for (const match of header.matchAll(/\.(?:option|requiredOption)\(\s*'([^']+)'/g)) {
     flagsOf(match[1]).forEach(flag => globalFlags.add(flag));
   }
   for (const block of blocks) {
@@ -42,13 +42,13 @@ export function readCliSpec(source = fs.readFileSync(path.join(REPO_ROOT, 'src/c
     const command = block.match(/^(?:\s*\/\/[^\n]*\n)*\s*\.command\(\s*'([a-z-]+)/);
     if (!command) {
       // `program.option(...)` chains outside a command are global
-      for (const match of block.matchAll(/^\s*\.option\(\s*'([^']+)'/gm)) {
+      for (const match of block.matchAll(/^\s*\.(?:option|requiredOption)\(\s*'([^']+)'/gm)) {
         flagsOf(match[1]).forEach(flag => globalFlags.add(flag));
       }
       continue;
     }
     const flags = new Set<string>(['-h', '--help']);
-    for (const match of block.matchAll(/\.option\(\s*'([^']+)'/g)) {
+    for (const match of block.matchAll(/\.(?:option|requiredOption)\(\s*'([^']+)'/g)) {
       flagsOf(match[1]).forEach(flag => flags.add(flag));
     }
     commands.set(command[1], flags);

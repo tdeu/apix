@@ -1,6 +1,8 @@
-name: APIX scan
+name: APIX production check
 
-# APIX on its own pull requests: the same Action teams add to their repos.
+# APIX on its own pull requests: the same Action teams add to their repos. It
+# runs scan + map validate + check (when an apix.yaml is present) and comments
+# once. This repo has no apix.yaml, so only the scan runs here.
 on:
   pull_request:
 

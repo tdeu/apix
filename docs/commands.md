@@ -27,6 +27,21 @@ directory.
   with `--force` to overwrite);
 - the integration isn't available (`account`).
 
+## The production map
+
+These read the production map ([`apix.yaml`](map.md)) and, for `check`, the
+public mirror node. No keys, no transactions.
+
+| Command | What it does |
+|---|---|
+| `apix map validate` | Checks `apix.yaml` is coherent (unknown fields, holders that don't exist, a multisig threshold above its members, an agent `via` a non-service, a limit on an unknown token, an id on an undeclared network) and reviews it for authority risks (single-key admin/upgrade, the admin+upgrade-no-timelock "Wasabi" blocker, agents without limits, a supply key held by a person). Each problem names its line. `--directory <path>` points at another folder, `--json` prints the result. Exit codes: 0 valid, 1 valid with blockers, 2 invalid or missing. |
+| `apix map schema` | Prints the map's JSON Schema (also committed as `apix.schema.json`) for editor autocomplete. |
+| `apix check --network testnet` | Compares the map with the chain and reports where they disagree: a key held by someone other than declared, a key set where the map says `none`, a declared multisig that is a single key on-chain, an entity missing on the network, a declared key missing on-chain. Reads are public mirror GETs; whatever cannot be read is reported, never counted as a match. `--network testnet` or `--network mainnet` (required), `--directory <path>`, `--json`, `--strict` (also fail on warnings), `--sarif <file>`, and `--write [file]` (a byte-stable result, default `apix/check.<network>.json`). Exit codes: 0 matches, 1 blockers (or warnings with `--strict`), 2 the map is invalid or the network is wrong. |
+
+The [GitHub Action](../README.md#commands) runs `scan`, `map validate` and
+`check` on every pull request and comments once. See [map.md](map.md) for the
+`apix.yaml` format.
+
 ## Needs Hedera credentials
 
 `validate` only checks; the others submit real transactions and cost HBAR. They need `HEDERA_ACCOUNT_ID`

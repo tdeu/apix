@@ -736,9 +736,11 @@ program
     }
   });
 
-const mapCommand = program
+program
   .command('map')
   .description('Work with the production map (apix.yaml): the reviewed file that declares who may do what on-chain');
+
+const mapCommand = program.commands.find((command) => command.name() === 'map')!;
 
 mapCommand
   .command('validate')
