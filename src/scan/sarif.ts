@@ -3,7 +3,7 @@
 // SARIF 2.1.0 output, so GitHub code scanning (and GitLab, and most CI
 // security dashboards) can show APIX findings without a custom integration.
 
-import { ScanResult, Severity } from './types';
+import { Finding, Severity } from './types';
 
 const LEVEL: Record<Severity, 'error' | 'warning' | 'note'> = {
   blocker: 'error',
@@ -18,7 +18,7 @@ const SECURITY_SEVERITY: Record<Severity, string> = {
   info: '2.0',
 };
 
-export function toSarif(result: ScanResult, version: string): object {
+export function toSarif(result: { findings: Finding[] }, version: string): object {
   const rules = new Map<string, { id: string; name: string; shortDescription: { text: string }; help: { text: string }; properties: object }>();
   for (const finding of result.findings) {
     if (rules.has(finding.rule)) continue;

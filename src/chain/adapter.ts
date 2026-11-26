@@ -45,6 +45,8 @@ export interface AccountInfo {
   read: ReadStatus;
   /** The account's key ("none" when unreadable) */
   key: NormalisedKey;
+  /** The account's EVM address (lowercase), when known — for proxy-admin checks */
+  evmAddress?: string;
 }
 
 export interface TokenInfo {

@@ -1,0 +1,122 @@
+// src/check/index.ts
+//
+// `apix check`: read the map, read the chain through a ChainAdapter, and report
+// where they disagree. Deterministic, read-only. Whatever could not be read is
+// reported as a finding, never counted as a match.
+
+import { Finding, ScanSummary, summarize } from '../scan/types';
+import { assignIds } from '../map/findings';
+import { loadMap, ValidationError } from '../map/parse';
+import { ProductionMap, MapHolder } from '../map/schema';
+import { ChainAdapter, NetworkName, AccountInfo, TokenInfo, ContractInfo } from '../chain/adapter';
+import { HederaAdapter } from '../adapters/hedera';
+import { compareEntities, ChainSnapshot } from './compare';
+
+export interface CheckResult {
+  schemaVersion: 1;
+  command: 'check';
+  root: string;
+  map: string;
+  network: NetworkName;
+  checked: { tokens: number; contracts: number; accounts: number };
+  /** Entities in the map with no id on this network (not checked here) */
+  notOnNetwork: string[];
+  /** Read accounting: failed = reads that errored (not "not found", which is an answer) */
+  reads: { ok: number; notFound: number; failed: number };
+  findings: Finding[];
+  summary: ScanSummary;
+}
+
+export type CheckOutcome =
+  | { kind: 'invalid-map'; root: string; map: string; errors: ValidationError[] }
+  | { kind: 'checked'; result: CheckResult };
+
+/** The account id a holder uses on a network, if any (agents act via a service) */
+function holderAccountId(holder: MapHolder | undefined, network: NetworkName): string | undefined {
+  if (!holder) return undefined;
+  if (holder.kind === 'person' || holder.kind === 'service') return holder.account[network];
+  if (holder.kind === 'multisig') return holder.account?.[network];
+  return undefined;
+}
+
+/** Holder names referenced by any checked key slot (so we only read what we need) */
+function referencedHolders(map: ProductionMap): Set<string> {
+  const names = new Set<string>();
+  for (const token of Object.values(map.tokens)) {
+    for (const holder of Object.values(token.keys)) if (holder && holder !== 'none') names.add(holder);
+  }
+  for (const contract of Object.values(map.contracts)) {
+    if (contract.admin_key !== 'none') names.add(contract.admin_key);
+    if (contract.upgrade !== 'none') names.add(contract.upgrade.by);
+  }
+  return names;
+}
+
+export async function runCheck(directory: string, network: NetworkName, adapter?: ChainAdapter): Promise<CheckOutcome> {
+  const loaded = loadMap(directory);
+  if (!loaded.map) {
+    return { kind: 'invalid-map', root: directory, map: loaded.rel, errors: loaded.errors };
+  }
+  const map = loaded.map;
+  const chain = adapter ?? new HederaAdapter({ network });
+
+  const reads = { ok: 0, notFound: 0, failed: 0 };
+  const account = <T extends { read: { state: string } }>(r: T): T => {
+    if (r.read.state === 'ok') reads.ok++;
+    else if (r.read.state === 'not-found') reads.notFound++;
+    else reads.failed++;
+    return r;
+  };
+
+  const tokens: Record<string, TokenInfo> = {};
+  const contracts: Record<string, ContractInfo> = {};
+  const holderAccounts: Record<string, AccountInfo> = {};
+  const notOnNetwork: string[] = [];
+
+  // Tokens and contracts declared on this network
+  for (const [symbol, token] of Object.entries(map.tokens)) {
+    const id = token.id[network];
+    if (!id) { notOnNetwork.push(`token:${symbol}`); continue; }
+    tokens[symbol] = account(await chain.getToken(id));
+  }
+  for (const [name, contract] of Object.entries(map.contracts)) {
+    const id = contract.id[network];
+    if (!id) { notOnNetwork.push(`contract:${name}`); continue; }
+    contracts[name] = account(await chain.getContract(id));
+  }
+
+  // Accounts of the holders those keys reference
+  for (const holderName of referencedHolders(map)) {
+    const id = holderAccountId(map.holders[holderName], network);
+    if (!id) continue; // unresolved: compare.ts reports it per slot
+    holderAccounts[holderName] = account(await chain.getAccount(id));
+  }
+
+  const snapshot: ChainSnapshot = { network, tokens, contracts, holderAccounts };
+  const findings = assignIds(compareEntities(map, snapshot, loaded.lineOf), loaded.lines);
+
+  const result: CheckResult = {
+    schemaVersion: 1,
+    command: 'check',
+    root: directory,
+    map: loaded.rel,
+    network,
+    checked: { tokens: Object.keys(tokens).length, contracts: Object.keys(contracts).length, accounts: Object.keys(holderAccounts).length },
+    notOnNetwork: notOnNetwork.sort(),
+    reads,
+    findings,
+    summary: summarize(findings),
+  };
+  return { kind: 'checked', result };
+}
+
+/** Exit code: 0 ok, 1 blockers (or warnings with strict), 2 invalid/missing map */
+export function checkExitCode(outcome: CheckOutcome, strict = false): 0 | 1 | 2 {
+  if (outcome.kind === 'invalid-map') return 2;
+  const { blocker, warning } = outcome.result.summary;
+  return blocker > 0 || (strict && warning > 0) ? 1 : 0;
+}
+
+export { compareEntities, keysEqual, describeKey } from './compare';
+export type { ChainSnapshot } from './compare';
+export { toArtifact, canonicalJson } from './artifact';

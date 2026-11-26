@@ -778,6 +778,60 @@ mapCommand
   });
 
 program
+  .command('check')
+  .description('Compare the production map (apix.yaml) with the chain and report where they disagree (read-only)')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
+  .requiredOption('--network <network>', 'Network to check against: testnet or mainnet')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .option('--strict', 'Also exit 1 on warnings, not only on blockers')
+  .option('--sarif <file>', 'Also write the findings as SARIF 2.1.0 (for GitHub code scanning)')
+  .option('--write [file]', 'Also write a byte-stable JSON result (default apix.check.<network>.json)')
+  .addHelpText('after', '\nExit codes: 0 = the chain matches the map, 1 = blockers (or warnings with --strict), 2 = the map is invalid/missing or the network is wrong.\nReads are public mirror-node GETs: no keys, no transactions. Whatever cannot be read is reported, never counted as a match.')
+  .action(async (options) => {
+    const fs = require('fs');
+    const path = require('path');
+    try {
+      const network = options.network;
+      if (network !== 'testnet' && network !== 'mainnet') {
+        throw new Error(`--network must be "testnet" or "mainnet", not "${network}".`);
+      }
+      const { runCheck, checkExitCode, toArtifact, canonicalJson } = await import('../check');
+      const outcome = await runCheck(options.directory, network);
+
+      if (outcome.kind === 'checked') {
+        if (options.sarif) {
+          const { toSarif } = await import('../scan/sarif');
+          fs.writeFileSync(options.sarif, JSON.stringify(toSarif(outcome.result, packageJson.version), null, 2) + '\n');
+        }
+        if (options.write) {
+          const file = typeof options.write === 'string' ? options.write : path.join(options.directory, `apix.check.${network}.json`);
+          fs.writeFileSync(file, canonicalJson(toArtifact(outcome.result)));
+          if (!options.json) console.log(chalk.gray(`Wrote ${file}`));
+        }
+      }
+
+      if (options.json) {
+        const payload = outcome.kind === 'checked'
+          ? outcome.result
+          : { schemaVersion: 1, command: 'check', map: outcome.map, valid: false, errors: outcome.errors };
+        process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
+      } else {
+        const { formatCheck } = await import('../check/report');
+        console.log(formatCheck(outcome));
+      }
+      process.exit(checkExitCode(outcome, options.strict));
+    } catch (error: any) {
+      const message = maskSecrets(String(error?.message ?? error));
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'check', error: message }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ check failed: ${message}`));
+      }
+      process.exit(2);
+    }
+  });
+
+program
   .command('hook <event>', { hidden: true })
   .description('Run inside a Claude Code hook (pre-tool-use, post-tool-use); reads the hook JSON on stdin')
   .action(async (event) => {

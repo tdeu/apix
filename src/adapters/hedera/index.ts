@@ -60,7 +60,8 @@ export class HederaAdapter implements ChainAdapter {
     const result = await this.mirror.get<MirrorAccount>(`/accounts/${accountId}`);
     const read = readStatus(result);
     const key = result.state === 'ok' ? normaliseMirrorKey(result.body.key) : { ...NONE_KEY };
-    return { accountId, read, key };
+    const evmAddress = result.state === 'ok' ? result.body.evm_address?.toLowerCase() : undefined;
+    return { accountId, read, key, evmAddress };
   }
 
   async getToken(tokenId: string): Promise<TokenInfo> {
