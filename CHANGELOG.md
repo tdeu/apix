@@ -98,6 +98,10 @@
 - The scan's JSON is now `schemaVersion: 2` (adds `id`, `coverage`,
   `suppressed`, `staleAllowlistEntries`).
 
+## 2.2.1 (2026-11-27)
+
+A security release on top of 2.2.0: no command or behaviour changes.
+
 ### Security
 
 - `zod` 3.25 → 4.6.7 and `openai` 4.104 → 6.49: zod below 4.6.6 can exhaust
@@ -106,6 +110,12 @@
   and openai 4.55–5.23.2 depends on it. `npm run audit:prod` reports no high
   or critical advisory again. The installed tree goes from 196 to 160
   packages.
+- Development tools: `solc`'s `tmp` (0.2.6 → 0.2.7,
+  [GHSA-7c78-jf6q-g5cm](https://github.com/advisories/GHSA-7c78-jf6q-g5cm))
+  and `follow-redirects` (1.16.0 → 1.16.3, three credential-leak advisories)
+  pinned through `overrides`, plus `npm audit fix` for the remaining moderate
+  advisories. `npm audit` (development tree included) reports 0
+  vulnerabilities; neither package is in what users install.
 
 ## 2.2.0 (2026-10-14)
 
