@@ -10,6 +10,12 @@ items that gated the 2.1.0 release are closed or carried over below; see
 
 ## Open
 
+- **Decision (26 Nov 2026): gitleaks allow-list for mirror fixtures.**
+  `src/adapters/hedera/__fixtures__/*.json` are recorded mirror node
+  responses; their `"key"` fields are public keys, which gitleaks' generic
+  rule flags. The folder is allow-listed by path in `.gitleaks.toml`, and
+  `fixtures-public.test.ts` fails if private key material ever appears there.
+
 ### [2.1.x] After the 2.1.0 release
 
 2.1.0 was published to npm on 2026-09-30 as `apix-ai`, from

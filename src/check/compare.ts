@@ -113,7 +113,7 @@ function compareKeySlot(args: {
 
   if (holderAccount.read.state !== 'ok') {
     return [authority({
-      rule: 'check/holder-unreadable', severity: 'warning',
+      rule: 'check/holder-unreadable', severity: 'blocker',
       title: 'Cannot verify a key: the holder account could not be read',
       message: `The map says ${declared} holds ${label}, but ${declared}'s account ${holderAccount.accountId} could not be read (${holderAccount.read.reason ?? holderAccount.read.state}).`,
       fix: `Check the account id and the network, then run check again.`,
@@ -153,7 +153,7 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
     if (info.read.state !== 'ok') {
       findings.push(authority({
         rule: info.read.state === 'not-found' ? 'check/entity-not-found' : 'check/entity-unreadable',
-        severity: info.read.state === 'not-found' ? 'blocker' : 'warning',
+        severity: 'blocker',
         title: info.read.state === 'not-found' ? 'A token in the map is not on this network' : 'A token in the map could not be read',
         message: `Token "${symbol}" (${info.tokenId}) ${info.read.state === 'not-found' ? 'was not found on ' + snapshot.network : 'could not be read (' + (info.read.reason ?? 'error') + ')'}.`,
         fix: info.read.state === 'not-found' ? `Check the token id for ${snapshot.network}, or remove it from the map.` : `Try again; the mirror node may be busy.`,
@@ -179,7 +179,7 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
     if (info.read.state !== 'ok') {
       findings.push(authority({
         rule: info.read.state === 'not-found' ? 'check/entity-not-found' : 'check/entity-unreadable',
-        severity: info.read.state === 'not-found' ? 'blocker' : 'warning',
+        severity: 'blocker',
         title: info.read.state === 'not-found' ? 'A contract in the map is not on this network' : 'A contract in the map could not be read',
         message: `Contract "${name}" (${info.contractId}) ${info.read.state === 'not-found' ? 'was not found on ' + snapshot.network : 'could not be read (' + (info.read.reason ?? 'error') + ')'}.`,
         fix: info.read.state === 'not-found' ? `Check the contract id for ${snapshot.network}, or remove it from the map.` : `Try again; the mirror node may be busy.`,
@@ -213,7 +213,7 @@ function compareUpgrade(
 
   if (proxy.read.state === 'error') {
     return [authority({
-      rule: 'check/upgrade-unreadable', severity: 'warning',
+      rule: 'check/upgrade-unreadable', severity: 'blocker',
       title: 'Cannot verify upgrade rights: the proxy slots could not be read',
       message: `Contract "${name}": the EIP-1967 storage could not be read (${proxy.read.reason ?? 'error'}).`,
       fix: `Try again; the mirror node may be busy.`, file: MAP_FILE, line,

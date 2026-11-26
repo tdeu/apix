@@ -4,6 +4,10 @@
 
 ### Added: the production map and the chain check
 
+- `apix check` fails closed: a token, contract, holder account or upgrade slot
+  that could not be read is a blocker, never a pass. Mirror node fixtures are
+  allow-listed in gitleaks (they hold public keys), guarded by a test that
+  rejects any private key material there.
 - The production map ([`apix.yaml`](docs/map.md)): one reviewed file that
   declares who holds which key or role on-chain (holders — person, multisig,
   service, agent — tokens and their key roles, contracts with their admin key

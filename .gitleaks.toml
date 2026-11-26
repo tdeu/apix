@@ -5,6 +5,13 @@ useDefault = true
 
 [allowlist]
 description = "Known, accepted findings only. Do not add entries without a BACKLOG/decision note."
+# Mirror node responses recorded as test fixtures: they hold PUBLIC keys
+# ({"_type": "ECDSA_SECP256K1", "key": "02…"}), which gitleaks' generic rule
+# mistakes for API keys. A test (src/adapters/hedera/__tests__/fixtures-public.test.ts)
+# fails if a private key ever lands in this folder. See BACKLOG.md.
+paths = [
+  '''src/adapters/hedera/__fixtures__/.*\.json''',
+]
 commits = [
   # Revoked OpenAI key committed to .env.example (see SECURITY_INCIDENT_REPORT.md)
   "096009e63dd49ea5a6867d70e3cfa9827c0da325",

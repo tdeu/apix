@@ -117,11 +117,12 @@ describe('compareEntities', () => {
     expect(rules(compareEntities(map, snap, lineOf))).toContain('check/entity-not-found');
   });
 
-  it('warns (not matches) when a token could not be read', () => {
+  it('blocks (never matches) when a token could not be read: the gate fails closed', () => {
     const snap = base();
     snap.tokens.TKN = tokenInfo('0.0.100', {}, { state: 'error', reason: 'HTTP 500' });
     const found = compareEntities(map, snap, lineOf);
     expect(rules(found)).toContain('check/entity-unreadable');
+    expect(found.find(f => f.rule === 'check/entity-unreadable')?.severity).toBe('blocker');
     expect(found.every(f => f.rule !== 'check/key-holder-mismatch')).toBe(true);
   });
 
