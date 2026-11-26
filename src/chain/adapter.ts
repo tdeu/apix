@@ -17,9 +17,12 @@ export type TokenKeyRole = (typeof TOKEN_KEY_ROLES)[number];
  * - none: no key is set (the power does not exist)
  * - single: one public key
  * - threshold: a KeyList / ThresholdKey (m of n); publicKeys/contractIds are its leaves
- * - contract: the key is a contract id (the contract or another contract controls it)
+ * - contract: the key is a contract id (another contract controls it)
+ * - self: the key is the entity's own contract id — it is controlled by itself,
+ *   so there is no external admin. Reported distinctly so it is never read as
+ *   "no admin", even though it compares like "none".
  */
-export type KeyKind = 'none' | 'single' | 'threshold' | 'contract';
+export type KeyKind = 'none' | 'single' | 'threshold' | 'contract' | 'self';
 
 export interface NormalisedKey {
   kind: KeyKind;

@@ -11,7 +11,7 @@ import { parseMap } from '../../map/parse';
 import { NormalisedKey, AccountInfo, TokenInfo, ContractInfo, TOKEN_KEY_ROLES, NONE_KEY, ReadStatus } from '../../chain/adapter';
 import { HederaAdapter } from '../../adapters/hedera';
 import { FetchLike, FetchResponse } from '../../adapters/hedera/mirror';
-import { compareEntities, keysEqual, ChainSnapshot, runCheck, checkExitCode, toArtifact, canonicalJson } from '../index';
+import { compareEntities, keysEqual, ChainSnapshot, runCheck, checkExitCode, checkArtifactPath, toArtifact, canonicalJson } from '../index';
 
 const OK: ReadStatus = { state: 'ok' };
 const single = (pk: string): NormalisedKey => ({ kind: 'single', publicKeys: [pk.toLowerCase()], contractIds: [] });
@@ -125,13 +125,15 @@ describe('compareEntities', () => {
     expect(found.every(f => f.rule !== 'check/key-holder-mismatch')).toBe(true);
   });
 
-  it('treats a self-referential contract admin key as "none" (no external admin)', () => {
-    const snap = base();
-    snap.contracts.C = contractInfo('0.0.200', { adminKey: single(SVC_KEY) }); // map admin_key: svc matches
-    // Now a map declaring admin_key: none against a self-admin contract key is clean:
+  it('treats a self-referential contract admin key as "none" but reports it as info', () => {
     const m = parseMap(MAP.replace('admin_key: svc', 'admin_key: none')).map!;
-    snap.contracts.C = contractInfo('0.0.200', { adminKey: { kind: 'contract', publicKeys: [], contractIds: ['0.0.200'] } });
-    expect(compareEntities(m, snap, lineOf).filter(f => f.rule === 'check/unexpected-key')).toEqual([]);
+    const snap = base();
+    snap.contracts.C = contractInfo('0.0.200', { adminKey: { kind: 'self', publicKeys: [], contractIds: ['0.0.200'] } });
+    const found = compareEntities(m, snap, lineOf);
+    expect(found.filter(f => f.rule === 'check/unexpected-key')).toEqual([]); // not a blocker
+    const self = found.find(f => f.rule === 'check/self-admin');
+    expect(self?.severity).toBe('info');
+    expect(self?.message).toMatch(/controlled by itself/);
   });
 
   it('still blocks when a none-declared contract admin is another contract', () => {
@@ -234,6 +236,12 @@ describe('the --write artifact is byte-stable', () => {
     expect(a.endsWith('\n')).toBe(true);
     expect(a.indexOf('"command"')).toBeLessThan(a.indexOf('"schemaVersion"')); // keys sorted
     expect(JSON.parse(a).notOnNetwork).toEqual(['token:A', 'token:Z']); // sorted
+  });
+
+  it('defaults to apix/check.<network>.json, not the gitignored .apix/', () => {
+    expect(checkArtifactPath('.', 'testnet')).toBe(path.join('.', 'apix', 'check.testnet.json'));
+    expect(checkArtifactPath('/repo', 'mainnet')).toBe(path.join('/repo', 'apix', 'check.mainnet.json'));
+    expect(checkArtifactPath('.', 'testnet')).not.toContain('.apix');
   });
 });
 

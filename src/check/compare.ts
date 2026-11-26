@@ -38,6 +38,7 @@ export function describeKey(key: NormalisedKey): string {
     case 'single': return `a single key (${key.publicKeys[0]?.slice(0, 12)}…)`;
     case 'threshold': return `a ${key.threshold}-of-${key.publicKeys.length + key.contractIds.length} key`;
     case 'contract': return `a contract key (${key.contractIds[0]})`;
+    case 'self': return `controlled by itself (${key.contractIds[0]}, no external admin)`;
   }
 }
 
@@ -51,7 +52,7 @@ function authority(f: Omit<RawFinding, 'area' | 'source'>): RawFinding {
  */
 /** A contract-id key that points only at the contract itself (self-governed ≈ immutable) */
 function isSelfContractKey(key: NormalisedKey, selfContractId?: string): boolean {
-  return key.kind === 'contract' && key.contractIds.length === 1 && key.contractIds[0] === selfContractId;
+  return key.kind === 'self' || (key.kind === 'contract' && key.contractIds.length === 1 && key.contractIds[0] === selfContractId);
 }
 
 function compareKeySlot(args: {
@@ -67,8 +68,18 @@ function compareKeySlot(args: {
   const { declared, chainKey, holder, holderAccount, label, line, selfContractId } = args;
 
   if (declared === 'none') {
-    // A contract whose admin key is itself has no external admin: treat as "none".
-    if (chainKey.kind !== 'none' && !isSelfContractKey(chainKey, selfContractId)) {
+    // A contract whose admin key is itself has no external admin: compares like
+    // "none", but is reported distinctly (info) so it is never read as "no admin".
+    if (isSelfContractKey(chainKey, selfContractId)) {
+      return [authority({
+        rule: 'check/self-admin', severity: 'info',
+        title: 'A key is controlled by the contract itself',
+        message: `The map declares ${label} as "none", and on-chain it is ${describeKey(chainKey)} — there is no external admin, which matches, but it is not the same as having no key at all.`,
+        fix: `Leave it if the contract is meant to govern itself; otherwise set or clear the key on-chain to match the map.`,
+        file: MAP_FILE, line,
+      })];
+    }
+    if (chainKey.kind !== 'none') {
       return [authority({
         rule: 'check/unexpected-key', severity: 'blocker',
         title: 'A key exists that the map says should not',

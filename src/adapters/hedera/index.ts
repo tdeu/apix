@@ -42,6 +42,14 @@ function noKeys(): Record<TokenKeyRole, NormalisedKey> {
   return keys;
 }
 
+/** Relabel a contract-id key that points at the entity itself as kind "self" */
+function selfOrKey(key: NormalisedKey, contractId: string): NormalisedKey {
+  if (key.kind === 'contract' && key.contractIds.length === 1 && key.contractIds[0] === contractId) {
+    return { ...key, kind: 'self' };
+  }
+  return key;
+}
+
 export class HederaAdapter implements ChainAdapter {
   readonly network: NetworkName;
   private readonly mirror: MirrorClient;
@@ -79,7 +87,7 @@ export class HederaAdapter implements ChainAdapter {
     if (result.state !== 'ok') {
       return { contractId, read, adminKey: { ...NONE_KEY }, proxy: { kind: 'none', read } };
     }
-    const adminKey = normaliseMirrorKey(result.body.admin_key);
+    const adminKey = selfOrKey(normaliseMirrorKey(result.body.admin_key), contractId);
     const proxy = await this.readProxy(contractId);
     return { contractId, read, adminKey, proxy, evmAddress: result.body.evm_address };
   }

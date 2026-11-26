@@ -795,7 +795,7 @@ program
       if (network !== 'testnet' && network !== 'mainnet') {
         throw new Error(`--network must be "testnet" or "mainnet", not "${network}".`);
       }
-      const { runCheck, checkExitCode, toArtifact, canonicalJson } = await import('../check');
+      const { runCheck, checkExitCode, checkArtifactPath, toArtifact, canonicalJson } = await import('../check');
       const outcome = await runCheck(options.directory, network);
 
       if (outcome.kind === 'checked') {
@@ -804,7 +804,8 @@ program
           fs.writeFileSync(options.sarif, JSON.stringify(toSarif(outcome.result, packageJson.version), null, 2) + '\n');
         }
         if (options.write) {
-          const file = typeof options.write === 'string' ? options.write : path.join(options.directory, `apix.check.${network}.json`);
+          const file = typeof options.write === 'string' ? options.write : checkArtifactPath(options.directory, network);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
           fs.writeFileSync(file, canonicalJson(toArtifact(outcome.result)));
           if (!options.json) console.log(chalk.gray(`Wrote ${file}`));
         }

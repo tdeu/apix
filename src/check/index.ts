@@ -4,6 +4,7 @@
 // where they disagree. Deterministic, read-only. Whatever could not be read is
 // reported as a finding, never counted as a match.
 
+import * as path from 'path';
 import { Finding, ScanSummary, summarize } from '../scan/types';
 import { assignIds } from '../map/findings';
 import { loadMap, ValidationError } from '../map/parse';
@@ -108,6 +109,14 @@ export async function runCheck(directory: string, network: NetworkName, adapter?
     summary: summarize(findings),
   };
   return { kind: 'checked', result };
+}
+
+/**
+ * Default path for the committed `--write` artifact: apix/check.<network>.json
+ * (an "apix/" folder at the directory root — NOT ".apix/", which is gitignored).
+ */
+export function checkArtifactPath(directory: string, network: NetworkName): string {
+  return path.join(directory, 'apix', `check.${network}.json`);
 }
 
 /** Exit code: 0 ok, 1 blockers (or warnings with strict), 2 invalid/missing map */

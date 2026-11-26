@@ -168,7 +168,8 @@ describe('HederaAdapter.getContract', () => {
     });
     const info = await adapter.getContract('0.0.10783827');
     expect(info.read.state).toBe('ok');
-    expect(info.adminKey.kind).toBe('contract'); // the real admin key is a contract-id self key
+    expect(info.adminKey.kind).toBe('self'); // the real admin key is the contract's own id
+    expect(info.adminKey.contractIds).toEqual(['0.0.10783827']);
     expect(info.proxy.kind).toBe('none');
     expect(info.proxy.read.state).toBe('ok');
     expect(info.evmAddress).toBe('0x0000000000000000000000000000000000a48c53');
