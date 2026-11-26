@@ -2,6 +2,65 @@
 
 ## Unreleased
 
+### Added: production checks for coding-agent workflows
+
+- `apix scan`: repo-side checks that need no keys and no network. Secrets:
+  private keys written in code, secrets in browser-exposed variables
+  (`NEXT_PUBLIC_`, `VITE_`...), keys read in browser code, env files
+  committed with real values, and Hedera private keys in git history (any
+  branch). Hedera: 8 vs 18 decimal mixing, ED25519 keys in projects that use
+  the EVM, native HBAR transfers that skip contract code, fees hardcoded in
+  contracts (HIP-1261). Findings use one shared format; `--json` prints it,
+  exit codes are 0 / 1 (blockers, or warnings with `--strict`) / 2 (could
+  not run). Evidence is masked to 6 characters. A reviewed line can be
+  silenced with an `apix-ignore` comment.
+- `apix rules`: writes an expert checklist for coding agents (keys,
+  authority, Hedera specifics, mainnet) into `AGENTS.md`, `CLAUDE.md` and a
+  Cursor rule, between `apix:begin`/`apix:end` markers; re-running updates
+  the section in place and leaves the rest of the file alone.
+- `npm run demo:scan`: builds a demo app with planted problems (fake keys
+  generated at runtime, never committed).
+- Claude Code hooks, installed by `apix rules` when the project has a
+  `.claude/` folder (or with `--hooks`): a PreToolUse gate refuses Write,
+  Edit and MultiEdit calls that put a private key into code (local `.env*`
+  files are allowed, example env files are not) or a secret into a
+  public variable; a PostToolUse hook reports what `apix scan` finds in
+  the changed file next to the tool result. Hooks run the project's own
+  APIX, fail open locally, and are recognised by signature so re-runs and
+  `--remove-hooks` never touch the user's hooks.
+- GitHub Action (`action.yml`): runs `apix scan` on a pull request,
+  posts one sticky comment (updated in place, never a stack), writes the
+  same summary to the job summary, can write SARIF, and fails the check on
+  blockers (`fail-on: warning` for warnings too). Without write access
+  (forks) it prints the comment to the log instead of failing. APIX runs
+  it on its own pull requests (`.github/workflows/apix-scan.yml`).
+- Shallow clones are reported as such (`gitHistoryShallow`): a CI checkout
+  with the default depth only lets the history check see recent commits.
+- Findings have a stable `id` (hash of rule, file and offending code, not
+  the line number), so they keep their identity across edits.
+- Blockers can only be accepted in `apix.allowlist.json` (id + reason, in a
+  reviewed PR); an `apix-ignore` comment on a blocker is reported, not
+  obeyed. Allow-list entries that match nothing are listed as stale; an
+  unreadable allow-list is itself a blocker.
+- Honest coverage: `coverage` in the JSON (files found, scanned, skipped
+  with the reason, whether the file limit was hit), and the same line in
+  the human output.
+- Browser code is decided from the code: files marked `'use client'`,
+  pages-router pages and a Vite entry, plus everything they import
+  (relative paths and tsconfig aliases); `server-only` modules never count.
+  A pages-router page that reads a key only warns when it defines
+  `getServerSideProps`/`getStaticProps`.
+- `--sarif <file>`: SARIF 2.1.0 output for GitHub code scanning.
+- Tuned on 19 public Hedera repos: commented-out code is skipped in
+  browser and public-variable checks; key helpers that handle both ED25519
+  and ECDSA are not flagged; the hardcoded-fee check only looks at
+  token-creation calls to the token service, outside contract tests;
+  placeholders like `0xyour_private_key` are recognised; a public secret
+  read in browser code is reported once. Noise went from 74 findings in
+  8 repos to 18 in 2, all of them real or deliberate.
+- The scan's JSON is now `schemaVersion: 2` (adds `id`, `coverage`,
+  `suppressed`, `staleAllowlistEntries`).
+
 ### Security
 
 - `zod` 3.25 → 4.6.7 and `openai` 4.104 → 6.49: zod below 4.6.6 can exhaust

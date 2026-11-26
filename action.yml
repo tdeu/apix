@@ -1,0 +1,76 @@
+name: APIX scan
+description: Finds leaked keys and common Hedera mistakes in a pull request, comments once, and fails on blockers.
+author: APIX
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  directory:
+    description: Directory to scan, relative to the repository root
+    default: '.'
+  fail-on:
+    description: "blocker (default) or warning: the level that fails the check"
+    default: blocker
+  comment:
+    description: Post (or update) one sticky comment on the pull request
+    default: 'true'
+  sarif:
+    description: Path to also write SARIF to (upload it with github/codeql-action/upload-sarif); empty to skip
+    default: ''
+
+outputs:
+  blockers:
+    description: Number of blockers
+    value: ${{ steps.scan.outputs.blockers }}
+  warnings:
+    description: Number of warnings
+    value: ${{ steps.scan.outputs.warnings }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+
+    - name: Build APIX
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --no-audit --no-fund --loglevel=error && npm run -s build
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        APIX_DIR: ${{ inputs.directory }}
+        APIX_SARIF: ${{ inputs.sarif }}
+        APIX_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set +e
+        args=(scan -q -d "$GITHUB_WORKSPACE/$APIX_DIR" --json)
+        [ -n "$APIX_SARIF" ] && args+=(--sarif "$GITHUB_WORKSPACE/$APIX_SARIF")
+        [ "$APIX_FAIL_ON" = "warning" ] && args+=(--strict)
+        node "$GITHUB_ACTION_PATH/dist/cli/index.js" "${args[@]}" > "$RUNNER_TEMP/apix-result.json"
+        code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        node -e 'const r=require(process.argv[1]); if (r.summary) { console.log("blockers=" + r.summary.blocker); console.log("warnings=" + r.summary.warning); }' "$RUNNER_TEMP/apix-result.json" >> "$GITHUB_OUTPUT"
+        cat "$RUNNER_TEMP/apix-result.json"
+
+    - name: Comment on the pull request
+      if: ${{ inputs.comment == 'true' }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: node "$GITHUB_ACTION_PATH/dist/action/comment.js" "$RUNNER_TEMP/apix-result.json"
+
+    - name: Verdict
+      shell: bash
+      env:
+        APIX_CODE: ${{ steps.scan.outputs.code }}
+      run: |
+        case "$APIX_CODE" in
+          0) echo "APIX: nothing blocking." ;;
+          1) echo "APIX: blockers found (see the comment or the log above)."; exit 1 ;;
+          *) echo "APIX: the scan could not run."; exit 1 ;;
+        esac

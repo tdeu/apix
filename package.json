@@ -59,7 +59,8 @@
     "cli:help": "npx ts-node src/cli/index.ts --help",
     "cli:health": "npx ts-node src/cli/index.ts health --quick",
     "cli:analyze": "npx ts-node src/cli/index.ts analyze --directory .",
-    "cli:test": "npx ts-node src/cli/index.ts"
+    "cli:test": "npx ts-node src/cli/index.ts",
+    "demo:scan": "ts-node --transpile-only scripts/scan-demo.ts"
   },
   "keywords": [
     "hedera",

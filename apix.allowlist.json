@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "accepted": [
+    {
+      "id": "6ef33038d7157938",
+      "rule": "secrets/secret-in-public-env",
+      "file": "scripts/scan-demo.ts",
+      "reason": "The demo generator plants this mistake on purpose; the key is random and generated at runtime."
+    },
+    {
+      "id": "9721d96014bf338b",
+      "rule": "secrets/key-in-git-history",
+      "reason": "Commits 3201439 and 83534eb held the sample keys of the removed fake test accounts: one is the public Hedera local-node genesis key (0.0.2); the other was labelled 0.0.3 and no account on testnet or mainnet uses its public key (mirror node lookup, 25 Nov 2026). Neither ever controlled anything."
+    }
+  ]
+}

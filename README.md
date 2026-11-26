@@ -97,9 +97,44 @@ From one run in Phase 4 of the revival, on a Windows 10 laptop with about
 
 Full reference: [docs/commands.md](docs/commands.md).
 
-**No keys needed:** `apix analyze`, `apix add <integration>`, `apix init`,
-`apix status`, `apix health`, `apix logs`, `apix last-error`,
-`apix debug-info`, `apix --help`, `apix --version`.
+**No keys needed:** `apix scan`, `apix rules`, `apix analyze`,
+`apix add <integration>`, `apix init`, `apix status`, `apix health`,
+`apix logs`, `apix last-error`, `apix debug-info`, `apix --help`,
+`apix --version`.
+
+**Production checks (new, no keys or network):**
+
+- `apix scan` reads a repo and reports leaked keys (in code, in committed
+  env files, in browser-exposed variables, in browser code, in git history)
+  and common Hedera mistakes (8 vs 18 decimals, ED25519 keys where the EVM
+  is used, HBAR transfers that skip contract code, fees hardcoded in
+  contracts). `--json` prints the result for agents and CI, `--sarif <file>`
+  writes it for GitHub code scanning; it exits 1 when a blocker is found
+  (`--strict` also fails on warnings). Every finding has a stable id, and
+  the output says how many files were scanned and which were skipped.
+- Accepting a finding: add its id and a reason to `apix.allowlist.json` at
+  the repo root, in a reviewed pull request (put the file under CODEOWNERS).
+  An `apix-ignore` comment only silences warnings and info, never a
+  blocker, so the agent that wrote a problem cannot also hide it.
+- `apix rules` writes web3 production rules for coding agents into
+  `AGENTS.md` (plus `CLAUDE.md` and a Cursor rule when the project has
+  them), between markers, without touching the rest of the file.
+  `apix rules --print` shows them first. When the project uses Claude Code
+  (a `.claude/` folder, or `--hooks`), it also installs two hooks: before
+  an edit, refuse one that writes a private key into code or a secret into
+  a public variable; after an edit, tell the agent what `apix scan` found
+  in that file. They run the APIX installed in the project, never block
+  the session when APIX is missing, and leave your own hooks alone
+  (`--remove-hooks` takes them out, `--skip-hooks` skips them).
+- **In CI:** this repository is also a GitHub Action. In a workflow with
+  `pull-requests: write`, add `uses: tdeu/apix@<commit>` after
+  `actions/checkout` (with `fetch-depth: 0` to search all history): it
+  posts one comment per pull request, updated in place, and fails the check
+  on blockers (`fail-on: warning` to also fail on warnings; `sarif: <path>`
+  to write SARIF for code scanning). See
+  [.github/workflows/apix-scan.yml](.github/workflows/apix-scan.yml).
+- `npm run demo:scan` builds a small demo app with planted problems to try
+  both commands on.
 
 **Needs Hedera credentials** (`HEDERA_ACCOUNT_ID`, `HEDERA_PRIVATE_KEY`):
 `apix validate` (a local check, no network call), `apix create-token`, and

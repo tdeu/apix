@@ -117,9 +117,9 @@ program
     const options = program.opts();
     setupLogging(options);
 
-    // Show minimal header unless in quiet mode
-    if (!options.quiet) {
-      console.log(chalk.bold('APIX AI'), chalk.gray(`v${packageJson.version}`));
+    // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
+    if (!options.quiet && !actionCommand.opts().json && actionCommand.name() !== 'hook') {
+      console.log(chalk.bold('APIX'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
         console.log(chalk.gray('Hedera integrations for Next.js apps\n'));
       }
@@ -654,6 +654,97 @@ program
       console.error(chalk.red('❌ Failed to retrieve debug information:'), maskSecrets(String(error?.message)));
       process.exit(1);
     }
+  });
+
+program
+  .command('scan')
+  .description('Check a repo for leaked keys and common Hedera mistakes (no keys or network needed)')
+  .option('-d, --directory <path>', 'Project directory to scan', '.')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .option('--no-history', 'Skip searching git history for committed keys')
+  .option('--strict', 'Also exit 1 on warnings, not only on blockers')
+  .option('--sarif <file>', 'Also write the findings as SARIF 2.1.0 (for GitHub code scanning)')
+  .addHelpText('after', '\nExit codes: 0 = nothing blocking, 1 = blockers found (or warnings with --strict), 2 = the scan could not run.\nAccept a reviewed finding by adding its id and a reason to apix.allowlist.json; apix-ignore comments only silence warnings and info.')
+  .action(async (options) => {
+    try {
+      const { runScan } = await import('../scan');
+      const result = runScan(options.directory, { history: options.history });
+      if (options.sarif) {
+        const { toSarif } = await import('../scan/sarif');
+        require('fs').writeFileSync(options.sarif, JSON.stringify(toSarif(result, packageJson.version), null, 2) + '\n');
+      }
+      if (options.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      } else {
+        const { formatScan } = await import('../scan/report');
+        console.log(formatScan(result));
+      }
+      const failed = result.summary.blocker > 0 || (options.strict && result.summary.warning > 0);
+      process.exit(failed ? 1 : 0);
+    } catch (error: any) {
+      const message = maskSecrets(String(error?.message ?? error));
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 2, command: 'scan', error: message }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ Scan failed: ${message}`));
+      }
+      process.exit(2);
+    }
+  });
+
+program
+  .command('rules')
+  .description('Write the APIX web3 production rules into your coding agent\'s rules files (AGENTS.md, CLAUDE.md, Cursor) and install its Claude Code hooks')
+  .option('-d, --directory <path>', 'Project directory', '.')
+  .option('--dry-run', 'Show what would change without writing')
+  .option('--print', 'Print the rules to stdout instead of writing files')
+  .option('--hooks', 'Install the Claude Code hooks even if the project has no .claude/ folder yet')
+  .option('--skip-hooks', 'Do not install the Claude Code hooks')
+  .option('--remove-hooks', 'Remove APIX\'s Claude Code hooks (leaves your own hooks alone)')
+  .addHelpText('after', '\nHooks (Claude Code): before an edit, refuse one that writes a private key into code or a secret into a public variable; after an edit, tell the agent what apix scan found in that file. They run the APIX installed in the project and never block the session if APIX is missing.')
+  .action(async (options) => {
+    try {
+      const path = require('path');
+      const fs = require('fs');
+      const root = path.resolve(options.directory);
+      const { writeRules } = await import('../agent-rules/rules-file');
+      const { installClaudeHooks, removeClaudeHooks, SETTINGS_PATH } = await import('../agent-rules/hooks');
+      const { CHECKLIST } = await import('../agent-rules/checklist');
+      if (options.print) {
+        process.stdout.write(CHECKLIST);
+        process.exit(0);
+      }
+      const dry = options.dryRun ? chalk.gray(' (dry run)') : '';
+      const show = (action: string, file: string) => {
+        const verb = action === 'unchanged' || action === 'absent' ? chalk.gray(action) : chalk.green(action);
+        console.log(`  ${verb}  ${file}${dry}`);
+      };
+      if (options.removeHooks) {
+        show(removeClaudeHooks(root, options.dryRun), `${SETTINGS_PATH} (APIX hooks)`);
+        process.exit(0);
+      }
+      for (const change of writeRules(root, undefined, options.dryRun)) show(change.action, change.file);
+      const wantsHooks = !options.skipHooks && (options.hooks || fs.existsSync(path.join(root, '.claude')));
+      if (wantsHooks) show(installClaudeHooks(root, options.dryRun), `${SETTINGS_PATH} (hooks)`);
+      console.log(chalk.gray('\nYour own content in these files is untouched; APIX only manages its marked section and its own hooks.'));
+      if (!wantsHooks && !options.skipHooks) console.log(chalk.gray('No .claude/ folder: Claude Code hooks not installed (add --hooks to install them).'));
+      process.exit(0);
+    } catch (error: any) {
+      console.error(chalk.red(`❌ Writing rules failed: ${maskSecrets(String(error?.message ?? error))}`));
+      process.exit(1);
+    }
+  });
+
+program
+  .command('hook <event>', { hidden: true })
+  .description('Run inside a Claude Code hook (pre-tool-use, post-tool-use); reads the hook JSON on stdin')
+  .action(async (event) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+    const { runHook } = await import('../agent-rules/hook-runner');
+    const out = runHook(event, Buffer.concat(chunks).toString('utf8'));
+    if (out) process.stdout.write(out + '\n');
+    process.exit(0);
   });
 
 program.showHelpAfterError();

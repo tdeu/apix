@@ -1,0 +1,21 @@
+name: APIX scan
+
+# APIX on its own pull requests: the same Action teams add to their repos.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so keys that were committed and later deleted are found too
+          fetch-depth: 0
+      - uses: ./
+        with:
+          comment: 'true'
