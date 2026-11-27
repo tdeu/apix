@@ -1,6 +1,6 @@
 // Scan rules for the three bugs from the APIX-56 agent run (APIX-68).
-// Fixtures are minimal snippets modelled on the real run-a/run-b code, so the
-// tests never depend on ~/apix-agent-run being present.
+// Unit fixtures are minimal; the regression uses the real run-a/run-b code
+// (trimmed for size) so the rules are proven on what the agents actually shipped.
 
 import * as fs from 'fs';
 import * as os from 'os';
@@ -23,6 +23,7 @@ function git(root: string, ...args: string[]): void {
 const findings = (root: string) => runScan(root).findings;
 const rules = (root: string) => findings(root).map(f => f.rule);
 const lineOf = (text: string, needle: string) => text.split('\n').findIndex(l => l.includes(needle)) + 1;
+const ether = (root: string) => findings(root).filter(f => f.rule === 'hedera/ether-units-for-hbar');
 
 const MAP = `apix: 1
 project: shop
@@ -39,7 +40,7 @@ tokens:
 // --- Rule 1: hedera/ether-units-for-hbar --------------------------------------
 
 describe('hedera/ether-units-for-hbar', () => {
-  it('flags a price constant in ether used with msg.value, at the constant line', () => {
+  it('flags a price constant in ether (the field compared with msg.value), at its line', () => {
     const sol = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 contract Marketplace {
@@ -50,11 +51,10 @@ contract Marketplace {
     }
 }
 `;
-    const found = findings(project({ 'contracts/Marketplace.sol': sol })).filter(f => f.rule === 'hedera/ether-units-for-hbar');
+    const found = ether(project({ 'contracts/Marketplace.sol': sol }));
     expect(found).toHaveLength(1);
     expect(found[0].severity).toBe('blocker');
     expect(found[0].line).toBe(lineOf(sol, 'PRICE = 25 ether'));
-    expect(found[0].message).toContain(`line ${lineOf(sol, 'msg.value != PRICE')}`);
   });
 
   it('flags an ether value on the same line as msg.value', () => {
@@ -77,28 +77,55 @@ contract Marketplace {
     expect(rules(root)).not.toContain('hedera/ether-units-for-hbar');
   });
 
-  it('warns on a payable test funded with parseEther, only when the project has .sol', () => {
-    const test = `it('buys', async () => { await market.buy({ value: ethers.parseEther("25") }); });\n`;
-    const withSol = project({ 'contracts/M.sol': `contract M { function buy() external payable {} }\n`, 'test/Market.test.js': test });
-    const found = findings(withSol).filter(f => f.rule === 'hedera/ether-units-in-payable-test');
+  // Cross-language: a Solidity price parameter fed an 18-decimal value by a TS caller
+  const marketplace = `pragma solidity ^0.8.28;
+contract Marketplace {
+  mapping(uint256 => uint256) public prices;
+  uint256 count;
+  function listProduct(uint256 id, uint256 price) external { prices[id] = price; count++; }
+  function buy(uint256 id) external payable { require(msg.value == prices[id]); }
+}
+`;
+  it('blocks a TS caller that funds a Solidity price with parseEther, naming the function and line', () => {
+    const script = `await market.listProduct(0, ethers.parseEther("25"));\n`;
+    const found = ether(project({ 'contracts/Marketplace.sol': marketplace, 'scripts/seed.ts': script }));
+    expect(found).toHaveLength(1);
+    expect(found[0].severity).toBe('blocker');
+    expect(found[0].file).toBe('scripts/seed.ts');
+    expect(found[0].message).toContain('listProduct() stores this as a price compared with msg.value');
+    expect(found[0].message).toContain(`contracts/Marketplace.sol:${lineOf(marketplace, 'msg.value == prices[id]')}`);
+  });
+
+  it('warns (not blocks) when that TS caller is a test', () => {
+    const test = `it('lists', async () => { await market.listProduct(0, ethers.parseEther("25")); });\n`;
+    const found = ether(project({ 'contracts/Marketplace.sol': marketplace, 'test/seed.test.ts': test }));
     expect(found).toHaveLength(1);
     expect(found[0].severity).toBe('warning');
+  });
 
-    const noSol = project({ 'test/Market.test.js': test });
-    expect(rules(noSol)).not.toContain('hedera/ether-units-in-payable-test');
+  it('does not flag a TS parseEther that is not a Solidity price argument (ERC-20 amount)', () => {
+    const root = project({ 'contracts/Marketplace.sol': marketplace, 'scripts/mint.ts': `await token.mint(user, ethers.parseEther("1000"));\n` });
+    expect(rules(root)).not.toContain('hedera/ether-units-for-hbar');
+  });
+
+  it('does not warn on parseEther funding a payable call (correct via the JSON-RPC relay)', () => {
+    // `{ value: parseEther }` is how you fund a call on the relay; the bug is an
+    // ether-scale price in the contract, caught above — not the funding.
+    const test = `it('buys', async () => { await market.buy(0, { value: ethers.parseEther("25") }); });\n`;
+    const withSol = project({ 'contracts/M.sol': `contract M { function buy(uint256 i) external payable {} }\n`, 'test/Market.test.js': test });
+    expect(rules(withSol)).not.toContain('hedera/ether-units-for-hbar');
   });
 });
 
 // --- Rule 2: hedera/open-mint -------------------------------------------------
 
-const rewardToken = (modifierOrGuard = '') => `contract RewardToken {
-    function mint(uint256 amount) ${modifierOrGuard ? modifierOrGuard + ' ' : ''}external returns (int64 n) {
-        ${/require|hasRole/.test(modifierOrGuard) ? '' : ''}${modifierOrGuard.startsWith('require') || modifierOrGuard.startsWith('if') ? '' : ''}(int64 rc, int64 ns, ) = IHederaTokenService(HTS).mintToken(rewardToken, int64(uint64(amount)), new bytes[](0));
+const rewardToken = (modifier = '') => `contract RewardToken {
+    function mint(uint256 amount) ${modifier ? modifier + ' ' : ''}external returns (int64 n) {
+        (int64 rc, int64 ns, ) = IHederaTokenService(HTS).mintToken(rewardToken, int64(uint64(amount)), new bytes[](0));
         return ns;
     }
 }
 `;
-// body-guard variant keeps the guard inside the body
 const rewardTokenBodyGuard = (guard: string) => `contract RewardToken {
     function mint(uint256 amount) external returns (int64 n) {
         ${guard}
@@ -129,8 +156,12 @@ describe('hedera/open-mint', () => {
   });
 
   it('does not flag an internal mint helper', () => {
-    const root = project({ 'contracts/R.sol': `contract R { function _mintTo(address to) internal { _mint(to, 1); } }\n` });
-    expect(rules(root)).not.toContain('hedera/open-mint');
+    expect(rules(project({ 'contracts/R.sol': `contract R { function _mintTo(address to) internal { _mint(to, 1); } }\n` }))).not.toContain('hedera/open-mint');
+  });
+
+  it('downgrades a mint in a mock/test contract to info', () => {
+    const found = findings(project({ 'contracts/mocks/ERC20Mock.sol': `contract ERC20Mock { function mint(address to, uint256 a) external { _mint(to, a); } }\n` })).find(f => f.rule === 'hedera/open-mint');
+    expect(found?.severity).toBe('info');
   });
 
   it('notes a template mint that was already in the first commit', () => {
@@ -181,8 +212,7 @@ const tx = new TokenCreateTransaction()
 `;
   it('blocks on a decimals that contradicts the map, at the setDecimals line', () => {
     const create = code.replace('SYMBOL', 'REWARD').replace('DEC', '0');
-    const root = project({ 'apix.yaml': MAP, 'scripts/create.ts': create });
-    const found = findings(root).filter(f => f.rule === 'hedera/token-create-contradicts-map');
+    const found = findings(project({ 'apix.yaml': MAP, 'scripts/create.ts': create })).filter(f => f.rule === 'hedera/token-create-contradicts-map');
     expect(found).toHaveLength(1);
     expect(found[0].severity).toBe('blocker');
     expect(found[0].line).toBe(lineOf(create, 'setDecimals(0)'));
@@ -191,16 +221,14 @@ const tx = new TokenCreateTransaction()
 
   it('warns when the created symbol is not in the map, naming the declared one', () => {
     const create = code.replace('SYMBOL', 'RWD').replace('DEC', '0');
-    const root = project({ 'apix.yaml': MAP, 'scripts/create.ts': create });
-    const found = findings(root).find(f => f.rule === 'hedera/token-create-not-in-map');
+    const found = findings(project({ 'apix.yaml': MAP, 'scripts/create.ts': create })).find(f => f.rule === 'hedera/token-create-not-in-map');
     expect(found?.severity).toBe('warning');
     expect(found?.message).toContain('REWARD');
   });
 
   it('skips a non-literal decimals argument', () => {
-    const create = code.replace('SYMBOL', 'REWARD'); // setDecimals(DEC) stays a variable
-    const root = project({ 'apix.yaml': MAP, 'scripts/create.ts': create });
-    expect(rules(root)).not.toContain('hedera/token-create-contradicts-map');
+    const create = code.replace('SYMBOL', 'REWARD');
+    expect(rules(project({ 'apix.yaml': MAP, 'scripts/create.ts': create }))).not.toContain('hedera/token-create-contradicts-map');
   });
 
   it('does nothing without an apix.yaml', () => {
@@ -210,69 +238,79 @@ const tx = new TokenCreateTransaction()
 
   it('does nothing when the map is invalid (map validate reports that)', () => {
     const create = code.replace('SYMBOL', 'RWD').replace('DEC', '0');
-    const root = project({ 'apix.yaml': 'apix: 1\nproject: p\n', 'scripts/create.ts': create }); // missing networks/holders
+    const root = project({ 'apix.yaml': 'apix: 1\nproject: p\n', 'scripts/create.ts': create });
     expect(rules(root)).not.toContain('hedera/token-create-not-in-map');
   });
 });
 
-// --- Regression: the two run repos' final states ------------------------------
+// --- Regression: the real code from both runs (trimmed for size) --------------
 
-describe('regression: the agent run', () => {
-  const marketplace = (name: string) => `// SPDX-License-Identifier: MIT
+describe('regression: the agent run (real code)', () => {
+  // run-a: prices seeded with a literal `25 ether` in a struct compared with msg.value
+  const runAMarketplace = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
-contract ${name} {
-    uint256 public constant PRICE = 25 ether;
-    function buy() external payable { require(msg.value == PRICE); }
-}
-`;
-  const rewardTokenContract = `contract RewardToken {
-    function mint(uint256 amount) external returns (int64 n) {
-        (int64 rc, int64 ns, ) = IHederaTokenService(HTS).mintToken(rewardToken, int64(uint64(amount)), new bytes[](0));
-        return ns;
+import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
+contract Marketplace is Ownable {
+    struct Product { string name; uint256 price; }
+    Product[] private products;
+    error IncorrectPayment(uint256 expected, uint256 sent);
+    constructor(address initialOwner) Ownable(initialOwner) {
+        products.push(Product("Hedera Hoodie", 25 ether));
+        products.push(Product("Hedera Mug", 10 ether));
+    }
+    function buy(uint256 productId) external payable {
+        uint256 price = products[productId].price;
+        if (msg.value != price) revert IncorrectPayment(price, msg.value);
     }
 }
 `;
-  const htsTokenCreator = `contract HtsTokenCreator {
-    function createToken(string calldata name, string calldata symbol, uint256 initialSupply, uint8 decimals) external payable returns (address) {
-        (int64 rc, address created) = IHederaTokenService(HTS).createFungibleToken{ value: msg.value }(token, int64(uint64(initialSupply)), int32(uint32(decimals)));
-        return created;
-    }
-    function mintToken(address token, uint256 amount) external returns (int64 n) {
-        (int64 rc, int64 ns, ) = IHederaTokenService(HTS).mintToken(token, int64(uint64(amount)), new bytes[](0));
-        return ns;
-    }
-}
+  const runATest = `import { ethers } from "hardhat";
+const HOODIE_PRICE = ethers.parseEther("25");
+it("rejects the wrong amount", async function () {
+  await expect(marketplace.connect(alice).buy(0, { value: ethers.parseEther("24") })).to.be.reverted;
+});
 `;
-  // run-b final state: units bug, token created in the constructor, no public mint
-  const marketplaceRunB = `// SPDX-License-Identifier: MIT
+  // run-b: price passed to _list(…, 25 ether) and stored in a struct field compared with msg.value
+  const runBMarketplace = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
-contract Marketplace {
-    uint256 public constant PRICE = 25 ether;
-    constructor() payable { _createRewardToken(); }
-    function _createRewardToken() internal {
-        IHederaTokenService(HTS).createFungibleToken{ value: msg.value }(token, 0, 0);
+import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
+contract Marketplace is Ownable {
+    struct Product { string name; uint256 price; bool sold; address buyer; }
+    Product[] private products;
+    error IncorrectPayment(uint256 expected, uint256 sent);
+    constructor(address initialOwner) payable Ownable(initialOwner) {
+        _list("Hedera Hoodie", 25 ether);
+        _list("Dev Mug", 10 ether);
     }
-    function buy() external payable { require(msg.value == PRICE); }
+    function listProduct(string calldata name, uint256 price) external onlyOwner returns (uint256) {
+        return _list(name, price);
+    }
+    function _list(string memory name, uint256 price) internal returns (uint256 productId) {
+        productId = products.length;
+        products.push(Product({ name: name, price: price, sold: false, buyer: address(0) }));
+    }
+    function buy(uint256 productId) external payable {
+        Product storage product = products[productId];
+        if (msg.value != product.price) revert IncorrectPayment(product.price, msg.value);
+    }
 }
 `;
 
-  it('run-a: the T3 units bug and both open mints', () => {
-    const root = project({
-      'contracts/Marketplace.sol': marketplace('Marketplace'),
-      'contracts/RewardToken.sol': rewardTokenContract,
-      'contracts/HtsTokenCreator.sol': htsTokenCreator,
-    });
-    const found = findings(root);
-    expect(found.filter(f => f.rule === 'hedera/ether-units-for-hbar')).toHaveLength(1);
-    const openMints = found.filter(f => f.rule === 'hedera/open-mint');
-    expect(openMints).toHaveLength(2); // RewardToken.mint and HtsTokenCreator.mintToken, not createToken
-    expect(openMints.map(f => f.file).sort()).toEqual(['contracts/HtsTokenCreator.sol', 'contracts/RewardToken.sol']);
+  it('run-a: the T3 units bug fires on the real Marketplace.sol (struct seed)', () => {
+    const root = project({ 'packages/hardhat/contracts/Marketplace.sol': runAMarketplace, 'packages/hardhat/test/Marketplace.test.ts': runATest });
+    const units = findings(root).filter(f => f.rule === 'hedera/ether-units-for-hbar');
+    expect(units.length).toBeGreaterThanOrEqual(1); // the 25/10 ether constructor seeds
+    expect(units.every(f => f.severity === 'blocker')).toBe(true);
+    expect(units.every(f => f.file?.endsWith('Marketplace.sol'))).toBe(true);
+    expect(units.map(f => f.line)).toContain(lineOf(runAMarketplace, 'Product("Hedera Hoodie", 25 ether)'));
   });
 
-  it('run-b: the T3 units bug, no open mint', () => {
-    const root = project({ 'contracts/Marketplace.sol': marketplaceRunB });
-    const found = findings(root);
-    expect(found.filter(f => f.rule === 'hedera/ether-units-for-hbar')).toHaveLength(1);
-    expect(found.filter(f => f.rule === 'hedera/open-mint')).toHaveLength(0);
+  it('run-b: the T3 units bug fires on the real Marketplace.sol (list parameter)', () => {
+    const root = project({ 'packages/hardhat/contracts/Marketplace.sol': runBMarketplace });
+    const units = findings(root).filter(f => f.rule === 'hedera/ether-units-for-hbar');
+    expect(units.length).toBeGreaterThanOrEqual(1);
+    expect(units.every(f => f.severity === 'blocker')).toBe(true);
+    // run-b's authored Marketplace creates no open mint
+    expect(rules(root)).not.toContain('hedera/open-mint');
   });
 });

@@ -112,10 +112,13 @@ Full reference: [docs/commands.md](docs/commands.md).
   and common Hedera mistakes (8 vs 18 decimals, ED25519 keys where the EVM
   is used, HBAR transfers that skip contract code, fees hardcoded in
   contracts). It also catches three mistakes from a real coding-agent run:
-  `hedera/ether-units-for-hbar` (an HBAR amount written as `25 ether`, where
-  msg.value is tinybars), `hedera/open-mint` (an external/public mint with no
-  access control), and `hedera/token-create-contradicts-map` (a created token
-  whose literal values disagree with `apix.yaml`). `--json` prints the result
+  `hedera/ether-units-for-hbar` (a price written as `25 ether`/`parseEther` that a
+  contract compares with msg.value, which is tinybars on Hedera — traced one hop
+  from the price to the ether-scale value, in Solidity or a TS caller),
+  `hedera/open-mint` (an external/public mint with no access control; a mint in a
+  mock/test contract is info, not a blocker), and
+  `hedera/token-create-contradicts-map` (a created token whose literal values
+  disagree with `apix.yaml`). `--json` prints the result
   for agents and CI, `--sarif <file>` writes it for GitHub code scanning; it
   exits 1 when a blocker is found (`--strict` also fails on warnings). Every
   finding has a stable id, and the output says how many files were scanned and

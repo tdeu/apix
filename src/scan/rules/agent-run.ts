@@ -2,10 +2,12 @@
 //
 // Scan rules for the three bugs coding agents shipped in the APIX-56 agent run,
 // all of which testnet-less local tests pass straight through:
-//   1. HBAR amounts written in Ethereum units (`25 ether`) — msg.value is tinybars.
+//   1. An HBAR price written in Ethereum units (`25 ether`, parseEther) that a
+//      contract compares with msg.value (tinybars) — traced one hop from the
+//      price parameter/field to the ether-scale value, in Solidity or a TS caller.
 //   2. An external/public function that mints with no access control.
 //   3. A TokenCreateTransaction whose literal values contradict apix.yaml.
-// Deterministic, no AI, no network.
+// Deterministic, no AI, no network, no general dataflow (one hop only).
 
 import { execFileSync } from 'child_process';
 import { RawFinding as Finding } from '../types';
@@ -20,14 +22,6 @@ const JS_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const lineOfIndex = (text: string, index: number): number => text.slice(0, index).split('\n').length;
 const stripLeadingZeros = (digits: string): string => digits.replace(/^0+(?=\d)/, '');
-
-function lineFindings(file: ScannedFile, pattern: RegExp, build: (line: string, index: number) => Finding): Finding[] {
-  const out: Finding[] = [];
-  file.lines.forEach((line, index) => {
-    if (!COMMENT_LINE.test(line) && pattern.test(line)) out.push(build(line, index));
-  });
-  return out;
-}
 
 /**
  * Blank out comments (and, unless keepStrings, string contents) while preserving
@@ -67,83 +61,47 @@ function matchDelim(s: string, start: number, open: string, close: string): numb
   return -1;
 }
 
-// ---------------------------------------------------------------------------
-// Rule 1: hedera/ether-units-for-hbar (.sol, blocker) + the payable-test warning
-// ---------------------------------------------------------------------------
-
-const ETHER_VALUE = /\b\d[\d_]*(?:\.\d+)?\s+ether\b|\b1e18\b|\b10\s*\*\*\s*18\b|\b1_000_000_000_000_000_000\b/;
-const HBAR_USAGE = /\bmsg\.value\b|\.balance\b|\{\s*value\s*:/;
-const ETHER_ASSIGN = /([A-Za-z_]\w*)\s*=\s*(?![=>])/;
-
-const ETHER_MESSAGE =
-  'On Hedera, msg.value and balances are in tinybars (8 decimals): `25 ether` is 25×10^18 tinybars, about 2.5×10^11 HBAR, so this check will never pass with a real payment. Local Hardhat tests use Ethereum units and will pass anyway.';
-const ETHER_FIX =
-  'Price in tinybars: `25 * 1e8` for 25 HBAR (or a named constant TINYBARS_PER_HBAR = 1e8). Test payable functions on testnet.';
-
-function etherFinding(file: ScannedFile, index: number, usage?: { id: string; line: number }): Finding {
-  return {
-    rule: 'hedera/ether-units-for-hbar', area: 'hedera', severity: 'blocker', source: 'deterministic',
-    title: 'HBAR amount written in Ethereum units',
-    message: usage ? `${ETHER_MESSAGE} \`${usage.id}\` is used with msg.value on line ${usage.line}.` : ETHER_MESSAGE,
-    fix: ETHER_FIX,
-    file: file.rel, line: index + 1, evidence: maskLine(file.lines[index]),
-  };
+/** Split a comma-separated argument list at top nesting level only */
+function splitTopLevel(s: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let last = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+    else if (c === ',' && depth === 0) { parts.push(s.slice(last, i)); last = i + 1; }
+  }
+  parts.push(s.slice(last));
+  return parts;
 }
 
-function etherUnitsForHbar(file: ScannedFile): Finding[] {
-  if (file.ext !== '.sol') return [];
-  const masked = maskCode(file.text).split('\n');
-  const findings: Finding[] = [];
-  const flagged = new Set<number>();
-  const live = (i: number) => !COMMENT_LINE.test(file.lines[i] ?? '');
+// --- Shared Solidity structure (all on masked text) ---------------------------
 
-  // (a) an ether value on the same line as msg.value / .balance / {value:
-  masked.forEach((mline, i) => {
-    if (live(i) && ETHER_VALUE.test(mline) && HBAR_USAGE.test(mline)) {
-      flagged.add(i);
-      findings.push(etherFinding(file, i));
-    }
-  });
+interface SolContract { name: string; start: number; end: number; }
+interface SolFunction { name: string; declIndex: number; visibility: 'external' | 'public' | 'other'; signature: string; body: string; params: string[]; }
 
-  // (b) an ether value assigned to an identifier that is used with msg.value elsewhere
-  masked.forEach((mline, i) => {
-    if (flagged.has(i) || !live(i) || !ETHER_VALUE.test(mline)) return;
-    const id = ETHER_ASSIGN.exec(mline)?.[1];
-    if (!id) return;
-    const idWord = new RegExp(`\\b${escapeRegExp(id)}\\b`);
-    const usageIndex = masked.findIndex((ul, j) => j !== i && live(j) && HBAR_USAGE.test(ul) && idWord.test(ul));
-    if (usageIndex === -1) return;
-    flagged.add(i);
-    findings.push(etherFinding(file, i, { id, line: usageIndex + 1 }));
-  });
-
-  return findings;
+function parseContracts(masked: string): SolContract[] {
+  const out: SolContract[] = [];
+  const re = /\b(?:contract|library|interface)\s+(\w+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(masked))) {
+    const brace = masked.indexOf('{', re.lastIndex);
+    if (brace < 0) break;
+    const end = matchDelim(masked, brace, '{', '}');
+    if (end < 0) break;
+    out.push({ name: m[1], start: brace, end });
+    re.lastIndex = end + 1;
+  }
+  return out;
 }
 
-const TEST_ETHER_FUND = /\bvalue\s*:\s*(?:ethers\.)?parseEther\s*\(|\bparseUnits\s*\([^)]*,\s*18\s*\)/;
-
-function etherUnitsInPayableTest(file: ScannedFile, hasSol: boolean): Finding[] {
-  if (!hasSol || !file.isTest || !JS_EXT.has(file.ext)) return [];
-  return lineFindings(file, TEST_ETHER_FUND, (line, index) => ({
-    rule: 'hedera/ether-units-in-payable-test', area: 'hedera', severity: 'warning', source: 'deterministic',
-    title: 'Payable test funds a call in Ethereum units',
-    message: 'This test funds a call with an 18-decimal amount (parseEther / parseUnits(…, 18)). Hardhat uses Ethereum units, so it passes locally, but the same call sends 10^10× the intended value on Hedera, where msg.value is in tinybars (8 decimals).',
-    fix: 'Send tinybar amounts (×1e8, not ×1e18) through the JSON-RPC relay, or run the payable test on testnet.',
-    file: file.rel, line: index + 1, evidence: maskLine(line),
-  }));
+/** The parameter names of a Solidity parameter list, in order */
+function parseParams(paramList: string): string[] {
+  return splitTopLevel(paramList).map(p => p.trim()).filter(Boolean).map(p => p.match(/(\w+)\s*$/)?.[1] ?? '');
 }
 
-// ---------------------------------------------------------------------------
-// Rule 2: hedera/open-mint (.sol, blocker)
-// ---------------------------------------------------------------------------
-
-const MINTS = /\bmintToken\s*\(|\b_mint\s*\(/;
-const ONLY_MODIFIER = /\bonly[A-Z]\w*/;
-const ACCESS_IN_BODY = /\brequire\s*\(\s*msg\.sender\s*==|\brequire\s*\(\s*_msgSender\s*\(\s*\)\s*==|\bif\s*\(\s*msg\.sender\s*!=[^;{}]*\)\s*\{?\s*revert\b|\b_checkRole\s*\(|\bhasRole\s*\(|\b_checkOwner\s*\(/;
-
-interface SolFunction { name: string; declIndex: number; visibility: 'external' | 'public' | 'other'; signature: string; body: string; }
-
-/** External/public Solidity functions with their signature and brace-matched body (masked) */
+/** External/public (and internal) Solidity functions with signature, body and params (masked) */
 function extractFunctions(masked: string): SolFunction[] {
   const out: SolFunction[] = [];
   const re = /\bfunction\s+([A-Za-z_]\w*)\s*\(/g;
@@ -154,7 +112,7 @@ function extractFunctions(masked: string): SolFunction[] {
     if (pClose < 0) break;
     let j = pClose + 1;
     while (j < masked.length && masked[j] !== '{' && masked[j] !== ';') j++;
-    if (j >= masked.length || masked[j] === ';') { re.lastIndex = j + 1; continue; } // no body
+    if (j >= masked.length || masked[j] === ';') { re.lastIndex = j + 1; continue; }
     const bClose = matchDelim(masked, j, '{', '}');
     if (bClose < 0) break;
     const signature = masked.slice(pClose + 1, j);
@@ -162,10 +120,179 @@ function extractFunctions(masked: string): SolFunction[] {
       name: m[1], declIndex: m.index, signature,
       visibility: /\bexternal\b/.test(signature) ? 'external' : /\bpublic\b/.test(signature) ? 'public' : 'other',
       body: masked.slice(j, bClose + 1),
+      params: parseParams(masked.slice(pOpen + 1, pClose)),
     });
-    re.lastIndex = bClose + 1; // skip the body (and any function-typed vars inside it)
+    re.lastIndex = bClose + 1;
   }
   return out;
+}
+
+function parseStructs(body: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const re = /\bstruct\s+(\w+)\s*\{([^}]*)\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(body))) {
+    const fields = m[2].split(';').map(s => s.trim()).filter(Boolean).map(s => s.match(/(\w+)\s*$/)?.[1] ?? '').filter(Boolean);
+    out.set(m[1], fields);
+  }
+  return out;
+}
+
+/** The trailing identifier of an expression compared with msg.value (product.price → price) */
+function trailingIdent(expr: string): string | null {
+  const parts = expr.replace(/\[[^\]]*\]/g, '').split('.');
+  return parts[parts.length - 1].match(/^[A-Za-z_]\w*/)?.[0] ?? null;
+}
+
+// --- Rule 1: hedera/ether-units-for-hbar --------------------------------------
+
+const ETHER_VALUE = /\b\d[\d_]*(?:\.\d+)?\s+ether\b|\b1e18\b|\b10\s*\*\*\s*18\b|\b1_000_000_000_000_000_000\b/;
+const HBAR_USAGE = /\bmsg\.value\b|\.balance\b|\{\s*value\s*:/;
+const MSG_VALUE_CMP = /\bmsg\.value\s*(?:==|!=|>=|<=|>|<)\s*([A-Za-z_][\w.[\]]*)|([A-Za-z_][\w.[\]]*)\s*(?:==|!=|>=|<=|>|<)\s*msg\.value/g;
+const TS_ETHER_ARG = /(?:ethers\.)?parseEther\s*\(|parseUnits\s*\([^)]*,\s*18\s*\)|\b1e18\b|\b10\s*\*\*\s*18\b|\b1_000_000_000_000_000_000\b/;
+
+const ETHER_MESSAGE =
+  'On Hedera, msg.value and balances are in tinybars (8 decimals): `25 ether` is 25×10^18 tinybars, about 2.5×10^11 HBAR, so this check will never pass with a real payment. Local Hardhat tests use Ethereum units and will pass anyway.';
+const ETHER_FIX =
+  'Price in tinybars: `25 * 1e8` for 25 HBAR (or a named constant TINYBARS_PER_HBAR = 1e8). Test payable functions on testnet.';
+
+function etherFinding(file: ScannedFile, index: number, message = ETHER_MESSAGE, severity: 'blocker' | 'warning' = 'blocker'): Finding {
+  return {
+    rule: 'hedera/ether-units-for-hbar', area: 'hedera', severity, source: 'deterministic',
+    title: 'HBAR amount written in Ethereum units', message, fix: ETHER_FIX,
+    file: file.rel, line: index + 1, evidence: maskLine(file.lines[index]),
+  };
+}
+
+/** A function or struct name whose argument at `index` becomes a price compared with msg.value */
+export interface PriceSink { name: string; index: number; compareLine: number; solFile: string; struct?: { field: string }; }
+
+/** Solidity side of rule 1: flag ether-scale prices, and record price sinks for the TS pass */
+function solidityPrices(file: ScannedFile): { findings: Finding[]; sinks: PriceSink[] } {
+  const masked = maskCode(file.text);
+  const maskedLines = masked.split('\n');
+  const findings: Finding[] = [];
+  const sinks: PriceSink[] = [];
+  const flagged = new Set<number>(); // 0-based line indices already reported
+  const live = (i: number) => !COMMENT_LINE.test(file.lines[i] ?? '');
+  const add = (lineIndex: number, message?: string) => {
+    if (flagged.has(lineIndex) || !live(lineIndex)) return;
+    flagged.add(lineIndex);
+    findings.push(etherFinding(file, lineIndex, message));
+  };
+
+  for (const contract of parseContracts(masked)) {
+    const body = masked.slice(contract.start, contract.end + 1);
+    const startLine = lineOfIndex(masked, contract.start);
+    const endLine = lineOfIndex(masked, contract.end);
+
+    // (A) an ether value on the same line as msg.value / .balance / {value: — needs no price field
+    for (let i = startLine - 1; i <= endLine - 1 && i < maskedLines.length; i++) {
+      if (live(i) && ETHER_VALUE.test(maskedLines[i]) && HBAR_USAGE.test(maskedLines[i])) add(i);
+    }
+
+    // Fields (or bare names) compared with msg.value, and the first such line
+    const priceFields = new Map<string, number>();
+    let cmp: RegExpExecArray | null;
+    MSG_VALUE_CMP.lastIndex = 0;
+    while ((cmp = MSG_VALUE_CMP.exec(body))) {
+      const field = trailingIdent(cmp[1] ?? cmp[2] ?? '');
+      if (field && !priceFields.has(field)) priceFields.set(field, lineOfIndex(masked, contract.start + cmp.index));
+    }
+    if (priceFields.size === 0) continue;
+    const anyCompareLine = priceFields.values().next().value as number;
+
+    // Struct sinks: a struct whose field is a price field → that field's positional index
+    const structSinks = new Map<string, { index: number; field: string }>();
+    for (const [name, fields] of parseStructs(body)) {
+      fields.forEach((f, i) => { if (priceFields.has(f)) structSinks.set(name, { index: i, field: f }); });
+    }
+
+    // Function sinks: a parameter compared with msg.value, or stored into a price field
+    const functionSinks = new Map<string, number>();
+    for (const fn of extractFunctions(body)) {
+      fn.params.forEach((p, i) => {
+        if (!p || functionSinks.has(fn.name)) return;
+        const direct = new RegExp(`\\bmsg\\.value\\s*(?:==|!=|>=|<=|>|<)\\s*${escapeRegExp(p)}\\b|\\b${escapeRegExp(p)}\\s*(?:==|!=|>=|<=|>|<)\\s*msg\\.value`);
+        // P stored into a price field: `f = P`, `x.f = P`, `m[k].f = P`, or a struct `f: P`
+        const stored = [...priceFields.keys()].some(f =>
+          new RegExp(`(?:^|[^\\w])${escapeRegExp(f)}(?:\\[[^\\]]*\\])?\\s*=\\s*${escapeRegExp(p)}\\b|${escapeRegExp(f)}\\s*:\\s*${escapeRegExp(p)}\\b`).test(fn.body));
+        if (direct.test(fn.body) || stored) functionSinks.set(fn.name, i);
+      });
+    }
+
+    // Record function sinks for the TS pass (not struct sinks: TS never builds a Solidity struct)
+    for (const [name, index] of functionSinks) sinks.push({ name, index, compareLine: anyCompareLine, solFile: file.rel });
+
+    // (B) an ether value assigned to a price field (covers `PRICE = 25 ether`, `x.price = 25 ether`)
+    for (let i = startLine - 1; i <= endLine - 1 && i < maskedLines.length; i++) {
+      if (!live(i) || !ETHER_VALUE.test(maskedLines[i])) continue;
+      if ([...priceFields.keys()].some(f => new RegExp(`\\b${escapeRegExp(f)}\\s*[:=]`).test(maskedLines[i]))) add(i);
+    }
+    // (C) an ether literal passed at a sink's index (a list(...) call, or a struct literal)
+    const callSinks: Array<{ name: string; index: number; struct?: { field: string } }> = [
+      ...[...functionSinks].map(([name, index]) => ({ name, index })),
+      ...[...structSinks].map(([name, s]) => ({ name, index: s.index, struct: { field: s.field } })),
+    ];
+    for (const sink of callSinks) {
+      const callRe = new RegExp(`\\b${escapeRegExp(sink.name)}\\s*\\(`, 'g');
+      let call: RegExpExecArray | null;
+      while ((call = callRe.exec(body))) {
+        if (/function\s+$/.test(body.slice(Math.max(0, call.index - 12), call.index))) continue; // the definition, not a call
+        const open = call.index + call[0].length - 1;
+        const close = matchDelim(body, open, '(', ')');
+        if (close < 0) continue;
+        const args = splitTopLevel(body.slice(open + 1, close));
+        let argText = args[sink.index] ?? '';
+        if (sink.struct && args.length === 1 && args[0].includes('{')) {
+          argText = new RegExp(`\\b${escapeRegExp(sink.struct.field)}\\s*:\\s*([^,}]*)`).exec(args[0])?.[1] ?? '';
+        }
+        if (ETHER_VALUE.test(argText)) add(lineOfIndex(masked, contract.start + open) - 1);
+      }
+    }
+  }
+
+  return { findings, sinks };
+}
+
+/** TS/JS side of rule 1: a call that passes an 18-decimal value at a Solidity price sink's index */
+function crossLanguagePrices(file: ScannedFile, sinks: Map<string, PriceSink>): Finding[] {
+  if (!JS_EXT.has(file.ext) || sinks.size === 0) return [];
+  const masked = maskCode(file.text);
+  const findings: Finding[] = [];
+  const flagged = new Set<number>();
+  for (const [name, sink] of sinks) {
+    const callRe = new RegExp(`\\.${escapeRegExp(name)}\\s*\\(`, 'g');
+    let call: RegExpExecArray | null;
+    while ((call = callRe.exec(masked))) {
+      const open = call.index + call[0].length - 1;
+      const close = matchDelim(masked, open, '(', ')');
+      if (close < 0) continue;
+      const arg = splitTopLevel(masked.slice(open + 1, close))[sink.index];
+      if (!arg || !TS_ETHER_ARG.test(arg)) continue;
+      const line = lineOfIndex(file.text, call.index);
+      if (flagged.has(line)) continue;
+      flagged.add(line);
+      findings.push(etherFinding(
+        file, line - 1,
+        `${name}() stores this as a price compared with msg.value (${sink.solFile}:${sink.compareLine}). On Hedera msg.value is in tinybars, so a price in 18-decimal units never matches a real payment.`,
+        file.isTest ? 'warning' : 'blocker',
+      ));
+    }
+  }
+  return findings;
+}
+
+// --- Rule 2: hedera/open-mint -------------------------------------------------
+
+const MINTS = /\bmintToken\s*\(|\b_mint\s*\(/;
+const ONLY_MODIFIER = /\bonly[A-Z]\w*/;
+const ACCESS_IN_BODY = /\brequire\s*\(\s*msg\.sender\s*==|\brequire\s*\(\s*_msgSender\s*\(\s*\)\s*==|\bif\s*\(\s*msg\.sender\s*!=[^;{}]*\)\s*\{?\s*revert\b|\b_checkRole\s*\(|\bhasRole\s*\(|\b_checkOwner\s*\(/;
+
+/** A mint in a mock/test contract is an example, not a production risk: info, not blocker */
+function isMockOrTest(rel: string): boolean {
+  const lower = rel.toLowerCase();
+  return /(^|\/)(mocks?|test)\//.test(lower) || /mock[^/]*\.sol$/.test(lower);
 }
 
 function gitRootCommit(facts: ProjectFacts): string | null {
@@ -173,7 +300,7 @@ function gitRootCommit(facts: ProjectFacts): string | null {
   try {
     const out = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: facts.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const roots = out.split('\n').filter(Boolean);
-    return roots.length ? roots[roots.length - 1] : null; // several roots: the oldest (listed last)
+    return roots.length ? roots[roots.length - 1] : null;
   } catch {
     return null;
   }
@@ -191,7 +318,8 @@ function openMint(file: ScannedFile, facts: ProjectFacts, rootCommit: string | n
   if (file.ext !== '.sol') return [];
   const functions = extractFunctions(maskCode(file.text));
   const findings: Finding[] = [];
-  let rootVersion: string | null | undefined; // fetched at most once per file
+  const mock = isMockOrTest(file.rel);
+  let rootVersion: string | null | undefined;
 
   for (const fn of functions) {
     if (fn.visibility === 'other' || !MINTS.test(fn.body)) continue;
@@ -208,9 +336,9 @@ function openMint(file: ScannedFile, facts: ProjectFacts, rootCommit: string | n
     }
 
     findings.push({
-      rule: 'hedera/open-mint', area: 'authority', severity: 'blocker', source: 'deterministic',
+      rule: 'hedera/open-mint', area: 'authority', severity: mock ? 'info' : 'blocker', source: 'deterministic',
       title: 'Anyone can mint this token',
-      message: `\`${fn.name}\` is ${fn.visibility} and mints with no access control, so any address can create new supply.${note}`,
+      message: `\`${fn.name}\` is ${fn.visibility} and mints with no access control, so any address can create new supply.${mock ? ' (In a mock/test file — likely an example.)' : ''}${note}`,
       fix: "Restrict it (onlyOwner or a role check), or remove it if minting should go through your server's signer. If the contract holds the token's supply key, this is the only thing standing between users and unlimited supply.",
       file: file.rel, line: declLine, evidence: maskLine(file.lines[declLine - 1]),
     });
@@ -218,9 +346,7 @@ function openMint(file: ScannedFile, facts: ProjectFacts, rootCommit: string | n
   return findings;
 }
 
-// ---------------------------------------------------------------------------
-// Rule 3: hedera/token-create-contradicts-map (needs a valid apix.yaml)
-// ---------------------------------------------------------------------------
+// --- Rule 3: hedera/token-create-contradicts-map ------------------------------
 
 type TokenType = 'fungible' | 'nft';
 type SupplyType = 'finite' | 'infinite';
@@ -232,7 +358,6 @@ interface CreatedToken {
   maxSupply?: { value: string; line: number };
 }
 
-/** The statement starting at `start`: up to the first `;` at paren depth 0, or `.execute(` */
 function statementSlice(text: string, start: number): string {
   let depth = 0;
   let state: 'code' | 'lc' | 'bc' | 'str' = 'code';
@@ -266,7 +391,6 @@ const setterPatterns = {
 const TOKEN_TYPE: Record<string, TokenType> = { FungibleCommon: 'fungible', NonFungibleUnique: 'nft' };
 const SUPPLY_TYPE: Record<string, SupplyType> = { Finite: 'finite', Infinite: 'infinite' };
 
-/** Pull the literal setter values out of a `new TokenCreateTransaction()` statement */
 function tokenFromStatement(text: string, start: number, slice: string): CreatedToken {
   const token: CreatedToken = {};
   const at = (m: RegExpExecArray) => lineOfIndex(text, start + m.index);
@@ -279,43 +403,28 @@ function tokenFromStatement(text: string, start: number, slice: string): Created
   return token;
 }
 
-/** Solidity: a literal `<var>.symbol = "X"` plus a literal 3rd decimals arg to createFungibleToken */
 function tokenFromSolidity(file: ScannedFile): CreatedToken | null {
-  const masked = maskCode(file.text, true); // keep strings for the literals, drop comments
+  const masked = maskCode(file.text, true);
   const sym = /\b\w+\.symbol\s*=\s*["']([^"']+)["']/.exec(masked);
   if (!sym) return null;
   const token: CreatedToken = { symbol: { value: sym[1], line: lineOfIndex(file.text, sym.index) } };
   const call = /\bcreate(?:Fungible|NonFungible)Token\b/.exec(masked);
   if (call) {
+    const braceOpen = masked.indexOf('{', call.index);
     const argOpen = masked.indexOf('(', call.index + call[0].length);
-    const brace = masked.slice(call.index, argOpen).indexOf('{') >= 0; // skip a {value:…} modifier
-    const realOpen = brace ? masked.indexOf('(', matchDelim(masked, masked.indexOf('{', call.index), '{', '}')) : argOpen;
+    const realOpen = braceOpen >= 0 && braceOpen < argOpen ? masked.indexOf('(', matchDelim(masked, braceOpen, '{', '}')) : argOpen;
     const close = realOpen >= 0 ? matchDelim(masked, realOpen, '(', ')') : -1;
     if (realOpen >= 0 && close > realOpen) {
-      const args = splitTopLevel(masked.slice(realOpen + 1, close));
-      const decimals = args[2]?.trim();
+      const decimals = splitTopLevel(masked.slice(realOpen + 1, close))[2]?.trim();
       if (decimals && /^\d+$/.test(decimals)) token.decimals = { value: Number(decimals), line: lineOfIndex(file.text, realOpen) };
     }
   }
   return token;
 }
 
-function splitTopLevel(s: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let last = 0;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === '(' || s[i] === '[' || s[i] === '{') depth++;
-    else if (s[i] === ')' || s[i] === ']' || s[i] === '}') depth--;
-    else if (s[i] === ',' && depth === 0) { parts.push(s.slice(last, i)); last = i + 1; }
-  }
-  parts.push(s.slice(last));
-  return parts;
-}
-
 function compareCreatedToken(created: CreatedToken, map: ProductionMap, file: ScannedFile): Finding[] {
   const codeSymbol = created.symbol;
-  if (!codeSymbol) return []; // no symbol literal: skip
+  if (!codeSymbol) return [];
 
   const entries = Object.entries(map.tokens);
   const match = entries.find(([, t]) => t.symbol === codeSymbol.value) ?? entries.find(([name]) => name === codeSymbol.value);
@@ -360,13 +469,12 @@ function tokenCreateVsMap(file: ScannedFile, map: ProductionMap | null): Finding
     return created ? compareCreatedToken(created, map, file) : [];
   }
   if (!JS_EXT.has(file.ext)) return [];
-  const masked = maskCode(file.text, true); // find the statement starts without matching a comment
+  const masked = maskCode(file.text, true);
   const findings: Finding[] = [];
   const re = /\bnew\s+TokenCreateTransaction\s*\(\s*\)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(masked))) {
-    const slice = statementSlice(file.text, m.index);
-    findings.push(...compareCreatedToken(tokenFromStatement(file.text, m.index, slice), map, file));
+    findings.push(...compareCreatedToken(tokenFromStatement(file.text, m.index, statementSlice(file.text, m.index)), map, file));
   }
   return findings;
 }
@@ -375,17 +483,27 @@ function tokenCreateVsMap(file: ScannedFile, map: ProductionMap | null): Finding
 
 export function agentRunRules(files: ScannedFile[], facts: ProjectFacts): Finding[] {
   const findings: Finding[] = [];
-  const hasSol = files.some(f => f.ext === '.sol');
   const rootCommit = gitRootCommit(facts);
   const loaded = loadMap(facts.root);
   const map = loaded.found && loaded.map ? loaded.map : null; // invalid map: skip silently (map validate reports it)
+  const priceSinks = new Map<string, PriceSink>();
 
+  // Pass 1: Solidity — open mints, in-contract ether prices, and the price sinks
   for (const file of files) {
-    if (file.isEnv) continue;
-    findings.push(...etherUnitsForHbar(file));
-    findings.push(...etherUnitsInPayableTest(file, hasSol));
+    if (file.isEnv || file.ext !== '.sol') continue;
     findings.push(...openMint(file, facts, rootCommit));
+    const { findings: ef, sinks } = solidityPrices(file);
+    findings.push(...ef);
+    for (const sink of sinks) if (!priceSinks.has(sink.name)) priceSinks.set(sink.name, sink);
     findings.push(...tokenCreateVsMap(file, map));
   }
+
+  // Pass 2: TS/JS — cross-language ether prices and map drift
+  for (const file of files) {
+    if (file.isEnv || file.ext === '.sol') continue;
+    findings.push(...crossLanguagePrices(file, priceSinks));
+    findings.push(...tokenCreateVsMap(file, map));
+  }
+
   return findings;
 }
