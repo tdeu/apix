@@ -7,6 +7,7 @@
 import { collectProject, hasIgnoreComment, ScannedFile } from './files';
 import { secretRules, keysInGitHistory } from './rules/secrets';
 import { hederaRules } from './rules/hedera';
+import { agentRunRules } from './rules/agent-run';
 import { readAllowlist, fingerprint, ALLOWLIST_PATH } from './allowlist';
 import { Finding, RawFinding, ScanResult, SuppressedFinding, summarize } from './types';
 
@@ -37,6 +38,7 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
   const raw: RawFinding[] = [
     ...secretRules(files, facts),
     ...hederaRules(files, facts),
+    ...agentRunRules(files, facts),
     ...(checkHistory ? keysInGitHistory(facts) : []),
   ];
 

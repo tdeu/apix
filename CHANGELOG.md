@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Added: three scan rules from the agent run
+
+- `hedera/ether-units-for-hbar` (blocker): an HBAR amount written in Ethereum
+  units in a Solidity contract (`25 ether`, `1e18`, `10**18`) used with
+  `msg.value`/`.balance`/`{value:` — on Hedera these are tinybars (8 decimals),
+  so a real payment never matches, though local Hardhat tests pass. A companion
+  `hedera/ether-units-in-payable-test` (warning) flags Hardhat/Foundry tests
+  that fund a call with `parseEther`/`parseUnits(…, 18)`.
+- `hedera/open-mint` (blocker): an `external`/`public` function that calls the
+  HTS mint or `_mint` with no access control (no `only*` modifier, no
+  `msg.sender`/role check), so any address can inflate supply. When the function
+  was already in the repo's first commit, the finding notes it likely came from
+  the starter template.
+- `hedera/token-create-contradicts-map` (blocker) / `hedera/token-create-not-in-map`
+  (warning): a `TokenCreateTransaction` (or Solidity `createFungibleToken`) whose
+  literal symbol, decimals, type, supply type or max supply disagree with — or is
+  absent from — `apix.yaml`. Runs only when a valid map exists; literal values
+  only, never guessed.
+
 ### Added: the map records decided token values
 
 - A token in `apix.yaml` can declare the values it was created with — `symbol`,

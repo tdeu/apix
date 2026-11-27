@@ -111,10 +111,15 @@ Full reference: [docs/commands.md](docs/commands.md).
   env files, in browser-exposed variables, in browser code, in git history)
   and common Hedera mistakes (8 vs 18 decimals, ED25519 keys where the EVM
   is used, HBAR transfers that skip contract code, fees hardcoded in
-  contracts). `--json` prints the result for agents and CI, `--sarif <file>`
-  writes it for GitHub code scanning; it exits 1 when a blocker is found
-  (`--strict` also fails on warnings). Every finding has a stable id, and
-  the output says how many files were scanned and which were skipped.
+  contracts). It also catches three mistakes from a real coding-agent run:
+  `hedera/ether-units-for-hbar` (an HBAR amount written as `25 ether`, where
+  msg.value is tinybars), `hedera/open-mint` (an external/public mint with no
+  access control), and `hedera/token-create-contradicts-map` (a created token
+  whose literal values disagree with `apix.yaml`). `--json` prints the result
+  for agents and CI, `--sarif <file>` writes it for GitHub code scanning; it
+  exits 1 when a blocker is found (`--strict` also fails on warnings). Every
+  finding has a stable id, and the output says how many files were scanned and
+  which were skipped.
 - Accepting a finding: add its id and a reason to `apix.allowlist.json` at
   the repo root, in a reviewed pull request (put the file under CODEOWNERS).
   An `apix-ignore` comment only silences warnings and info, never a
