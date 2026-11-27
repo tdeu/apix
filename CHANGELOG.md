@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added: the map records decided token values
+
+- A token in `apix.yaml` can declare the values it was created with — `symbol`,
+  `type` (fungible/nft), `decimals`, `supply_type` (finite/infinite),
+  `max_supply` (smallest units, as a string) and `treasury` (a holder) — plus
+  free-text `caveats`. Every field is optional; existing maps are unchanged.
+- `apix check` reads each value from the mirror node and reports a difference as
+  a blocker (`check/token-property-mismatch`, `check/treasury-mismatch`). For
+  type, decimals and supply type — fixed when a token is created — it notes the
+  id likely points at a different token than intended. A value the mirror did not
+  return is `check/token-property-unreadable`, never a silent match.
+- `apix map validate` cross-checks the new fields (a treasury must be a known
+  holder, `max_supply` needs `supply_type: finite`, an NFT has 0 decimals), each
+  on its exact line. `caveats` are stored and validated but never compared.
+
 ## 2.3.0-beta.0 (2026-11-27)
 
 First 2.3.0 beta, published under the `next` npm tag

@@ -1,20 +1,41 @@
 {
-  "token_id": "0.0.10783823",
-  "name": "APIX Proof",
-  "symbol": "APIXP",
-  "treasury_account_id": "0.0.10780747",
   "admin_key": {
     "_type": "ECDSA_SECP256K1",
     "key": "020b6a83231765a82e108f2de201eee3d747b380b7189390ae1930f8c3e95b2b22"
   },
+  "auto_renew_account": "0.0.10780747",
+  "auto_renew_period": 7776000,
+  "created_timestamp": "1790724065.024051678",
+  "custom_fees": {
+    "created_timestamp": "1790724065.024051678",
+    "fixed_fees": [],
+    "fractional_fees": []
+  },
+  "decimals": "2",
+  "deleted": false,
+  "expiry_timestamp": 1798500064000000000,
+  "fee_schedule_key": null,
+  "freeze_default": false,
+  "freeze_key": null,
+  "initial_supply": "100000",
+  "kyc_key": null,
+  "max_supply": "0",
+  "memo": "",
+  "metadata": "",
+  "metadata_key": null,
+  "modified_timestamp": "1790724065.024051678",
+  "name": "APIX Proof",
+  "pause_key": null,
+  "pause_status": "NOT_APPLICABLE",
   "supply_key": {
     "_type": "ECDSA_SECP256K1",
     "key": "020b6a83231765a82e108f2de201eee3d747b380b7189390ae1930f8c3e95b2b22"
   },
-  "kyc_key": null,
-  "freeze_key": null,
-  "wipe_key": null,
-  "pause_key": null,
-  "fee_schedule_key": null,
-  "metadata_key": null
+  "supply_type": "INFINITE",
+  "symbol": "APIXP",
+  "token_id": "0.0.10783823",
+  "total_supply": "105000",
+  "treasury_account_id": "0.0.10780747",
+  "type": "FUNGIBLE_COMMON",
+  "wipe_key": null
 }

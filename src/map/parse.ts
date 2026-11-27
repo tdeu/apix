@@ -142,6 +142,22 @@ function semanticErrors(map: ProductionMap, doc: Document, lineCounter: LineCoun
     for (const [role, holder] of Object.entries(token.keys)) {
       if (holder !== 'none') requireHolder(holder, ['tokens', symbol, 'keys', role], `token "${symbol}" ${role} key`);
     }
+    // Decided-value coherence (each new field is optional)
+    if (token.treasury !== undefined) {
+      requireHolder(token.treasury, ['tokens', symbol, 'treasury'], `token "${symbol}" treasury`);
+    }
+    if (token.max_supply !== undefined && token.supply_type === undefined) {
+      errors.push({ message: 'max_supply needs supply_type: finite', ...at(['tokens', symbol, 'max_supply']) });
+    }
+    if (token.supply_type === 'infinite' && token.max_supply !== undefined) {
+      errors.push({ message: 'max_supply only applies to a finite supply; remove it or set supply_type: finite', ...at(['tokens', symbol, 'max_supply']) });
+    }
+    if (token.supply_type === 'finite' && token.max_supply === undefined) {
+      errors.push({ message: 'a finite supply needs max_supply', ...at(['tokens', symbol, 'supply_type']) });
+    }
+    if (token.type === 'nft' && token.decimals !== undefined && token.decimals !== 0) {
+      errors.push({ message: 'an NFT has 0 decimals', ...at(['tokens', symbol, 'decimals']) });
+    }
   }
 
   for (const [name, contract] of Object.entries(map.contracts)) {

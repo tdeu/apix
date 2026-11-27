@@ -15,6 +15,12 @@ holders:
 tokens:
   APIXP:
     id: { testnet: 0.0.10783823 }
+    # The values APIXP was created with (the chain is the referee for these).
+    symbol: APIXP
+    type: fungible
+    decimals: 2
+    supply_type: infinite
+    treasury: operator
     # As created in the proof: the operator holds admin and supply; nothing else is set.
     keys:
       admin: operator

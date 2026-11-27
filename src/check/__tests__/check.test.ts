@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { parseMap } from '../../map/parse';
-import { NormalisedKey, AccountInfo, TokenInfo, ContractInfo, TOKEN_KEY_ROLES, NONE_KEY, ReadStatus } from '../../chain/adapter';
+import { NormalisedKey, AccountInfo, TokenInfo, TokenProperties, ContractInfo, TOKEN_KEY_ROLES, NONE_KEY, ReadStatus } from '../../chain/adapter';
 import { HederaAdapter } from '../../adapters/hedera';
 import { FetchLike, FetchResponse } from '../../adapters/hedera/mirror';
 import { compareEntities, keysEqual, ChainSnapshot, runCheck, checkExitCode, checkArtifactPath, toArtifact, canonicalJson } from '../index';
@@ -164,6 +164,79 @@ describe('compareEntities', () => {
     snap.holderAccounts.svc = account('0.0.5', single(SVC_KEY), '0x00000000000000000000000000000000000abc01');
     snap.contracts.C = contractInfo('0.0.200', { adminKey: single(SVC_KEY), proxy: { kind: 'eip1967', implementation: '0ximpl', admin: '0x00000000000000000000000000000000000fffff', read: OK } });
     expect(rules(compareEntities(m, snap, lineOf))).toContain('check/upgrade-admin-mismatch');
+  });
+});
+
+describe('compareEntities — decided token values', () => {
+  const tokenWithProps = (id: string, properties?: TokenProperties): TokenInfo => ({ ...tokenInfo(id, {}), properties });
+  const mapOf = (tokenBody: string, holders = '  shop: { kind: service, account: { testnet: 0.0.50 } }') =>
+    parseMap(`apix: 1\nproject: t\nnetworks: [testnet]\nholders:\n${holders}\ntokens:\n  T:\n    id: { testnet: 0.0.100 }\n${tokenBody}`).map!;
+  const snapOf = (properties: TokenProperties | undefined, holderAccounts: Record<string, AccountInfo> = {}) =>
+    ({ network: 'testnet' as const, tokens: { T: tokenWithProps('0.0.100', properties) }, contracts: {}, holderAccounts });
+  const propFindings = (m: ReturnType<typeof mapOf>, s: ReturnType<typeof snapOf>) =>
+    compareEntities(m, s, lineOf).filter(f => f.rule.startsWith('check/token-property') || f.rule === 'check/treasury-mismatch' || f.rule.startsWith('check/holder-'));
+
+  it('the run drift: map REWARD/6 vs chain RWD/0 → exactly two blockers (symbol, decimals)', () => {
+    const m = mapOf('    symbol: REWARD\n    decimals: 6\n');
+    const found = compareEntities(m, snapOf({ symbol: 'RWD', decimals: 0 }), lineOf);
+    expect(found).toHaveLength(2);
+    expect(found.every(f => f.rule === 'check/token-property-mismatch' && f.severity === 'blocker')).toBe(true);
+    const symbolF = found.find(f => f.title.includes('symbol'))!;
+    const decimalsF = found.find(f => f.title.includes('decimals'))!;
+    expect(symbolF.message).not.toContain('fixed when a token is created');
+    expect(decimalsF.message).toContain('This is fixed when a token is created');
+  });
+
+  it('is clean when every declared value matches', () => {
+    const m = mapOf('    symbol: R\n    type: fungible\n    decimals: 6\n    supply_type: finite\n    max_supply: "1000000000000"\n    treasury: shop\n');
+    const s = snapOf({ symbol: 'R', type: 'fungible', decimals: 6, supplyType: 'finite', maxSupply: '1000000000000', treasuryAccountId: '0.0.50' }, { shop: account('0.0.50', single('aa'.repeat(32))) });
+    expect(propFindings(m, s)).toEqual([]);
+  });
+
+  it('checks nothing left out of the map, whatever the chain says', () => {
+    const m = mapOf('    keys: { admin: none }\n'); // no decided values declared
+    const s = snapOf({ symbol: 'ANYTHING', decimals: 9, maxSupply: '42' });
+    expect(propFindings(m, s)).toEqual([]);
+  });
+
+  it('matches max_supply as a string with leading zeros stripped, blocks a real difference', () => {
+    const m = mapOf('    supply_type: finite\n    max_supply: "1000000000000"\n');
+    expect(propFindings(m, snapOf({ supplyType: 'finite', maxSupply: '1000000000000' }))).toEqual([]);
+    expect(propFindings(m, snapOf({ supplyType: 'finite', maxSupply: '0001000000000000' }))).toEqual([]); // leading zeros
+    const diff = propFindings(m, snapOf({ supplyType: 'finite', maxSupply: '999' }));
+    expect(diff).toHaveLength(1);
+    expect(diff[0].rule).toBe('check/token-property-mismatch');
+    expect(diff[0].title).toContain('max_supply');
+  });
+
+  describe('treasury', () => {
+    const m = mapOf('    treasury: shop\n');
+    it('matches when the chain treasury is the holder account', () => {
+      expect(propFindings(m, snapOf({ treasuryAccountId: '0.0.50' }, { shop: account('0.0.50', single('aa'.repeat(32))) }))).toEqual([]);
+    });
+    it('blocks when the chain treasury is a different account', () => {
+      const f = propFindings(m, snapOf({ treasuryAccountId: '0.0.999' }, { shop: account('0.0.50', single('aa'.repeat(32))) }));
+      expect(f.map(x => x.rule)).toEqual(['check/treasury-mismatch']);
+      expect(f[0].severity).toBe('blocker');
+    });
+    it('warns when the treasury holder has no account on this network', () => {
+      const f = propFindings(m, snapOf({ treasuryAccountId: '0.0.50' }, {})); // shop not read
+      expect(f.map(x => x.rule)).toEqual(['check/holder-unresolved']);
+      expect(f[0].severity).toBe('warning');
+    });
+    it('blocks when the treasury holder account could not be read', () => {
+      const unreadable: AccountInfo = { accountId: '0.0.50', read: { state: 'error', reason: 'HTTP 500' }, key: none() };
+      const f = propFindings(m, snapOf({ treasuryAccountId: '0.0.50' }, { shop: unreadable }));
+      expect(f.map(x => x.rule)).toEqual(['check/holder-unreadable']);
+      expect(f[0].severity).toBe('blocker');
+    });
+  });
+
+  it('blocks (never matches) a declared value the chain did not provide', () => {
+    const m = mapOf('    decimals: 6\n');
+    const f = propFindings(m, snapOf(undefined)); // read ok but no properties
+    expect(f.map(x => x.rule)).toEqual(['check/token-property-unreadable']);
+    expect(f[0].severity).toBe('blocker');
   });
 });
 

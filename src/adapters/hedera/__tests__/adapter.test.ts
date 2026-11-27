@@ -153,6 +153,29 @@ describe('HederaAdapter.getToken', () => {
     const info = await adapter.getToken('0.0.1');
     expect(info.read.state).toBe('error');
     expect(info.keys.admin.kind).toBe('none');
+    expect(info.properties).toBeUndefined();
+  });
+
+  it('reads the decided values, with the right types', async () => {
+    const adapter = new HederaAdapter({ network: 'testnet', fetchImpl: fakeFetch([['/tokens/', () => respond(200, fixture('token-apixp.json'))]]), sleep: noSleep });
+    const info = await adapter.getToken('0.0.10783823');
+    expect(info.properties).toBeDefined();
+    expect(info.properties!.symbol).toBe('APIXP');
+    expect(info.properties!.type).toBe('fungible'); // FUNGIBLE_COMMON mapped
+    expect(info.properties!.decimals).toBe(2); // a number (string "2" in the response)
+    expect(typeof info.properties!.decimals).toBe('number');
+    expect(info.properties!.supplyType).toBe('infinite');
+    expect(info.properties!.maxSupply).toBe('0'); // a string, never a number
+    expect(typeof info.properties!.maxSupply).toBe('string');
+    expect(info.properties!.treasuryAccountId).toBe('0.0.10780747');
+  });
+
+  it('leaves a property undefined when the response omits it, never guessing', async () => {
+    const body = { token_id: '0.0.5', symbol: 'NOD', type: 'FUNGIBLE_COMMON', supply_type: 'INFINITE', max_supply: '0', treasury_account_id: '0.0.9' }; // no decimals
+    const adapter = new HederaAdapter({ network: 'testnet', fetchImpl: fakeFetch([['/tokens/', () => respond(200, body)]]), sleep: noSleep });
+    const info = await adapter.getToken('0.0.5');
+    expect(info.properties!.symbol).toBe('NOD');
+    expect(info.properties!.decimals).toBeUndefined();
   });
 });
 

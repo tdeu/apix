@@ -40,7 +40,7 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
   and say so. Only use fields apix.yaml already supports, and run
   \`npx --no-install apix map validate\` after editing it.
 - Write caveats and limitations (who can call it, what was not tested, assumptions) into a
-  code comment next to the code and into the PR description, never only in chat.
+  code comment next to the code, the PR description or apix.yaml \`caveats:\`, never only in chat.
 
 ### Hedera specifics
 - Inside Solidity on Hedera, \`msg.value\`, \`address.balance\` and \`call{value: ...}\` are in

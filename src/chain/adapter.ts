@@ -52,11 +52,29 @@ export interface AccountInfo {
   evmAddress?: string;
 }
 
+/**
+ * On-chain token values the map can record and check. Present only when the
+ * token read is ok; any single field is undefined when the chain response did
+ * not provide it or gave an unexpected value (never guessed).
+ */
+export interface TokenProperties {
+  symbol?: string;
+  name?: string;
+  type?: 'fungible' | 'nft';
+  decimals?: number;
+  supplyType?: 'finite' | 'infinite';
+  /** Smallest-unit cap as a string ("0" for an infinite supply); never a number */
+  maxSupply?: string;
+  treasuryAccountId?: string;
+}
+
 export interface TokenInfo {
   tokenId: string;
   read: ReadStatus;
   /** Every role; a role with no key on-chain is kind "none" */
   keys: Record<TokenKeyRole, NormalisedKey>;
+  /** Decided values read from the chain; present only when read is ok */
+  properties?: TokenProperties;
 }
 
 /** EVM proxy facts, read from storage (EIP-1967), orthogonal to the Hedera admin key */

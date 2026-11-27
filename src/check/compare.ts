@@ -142,6 +142,109 @@ function compareKeySlot(args: {
   })];
 }
 
+/** Leading zeros stripped, for comparing smallest-unit supplies as strings (no Number) */
+function stripLeadingZeros(digits: string): string {
+  return digits.replace(/^0+(?=\d)/, '');
+}
+
+const FIXED_AT_CREATION = ' This is fixed when a token is created, so it cannot be changed on this token.';
+
+/**
+ * Compare the decided values a token declares with what the chain reports. Only
+ * declared fields are checked; an unread value is a blocker, never a match.
+ * Pure, like the rest of compare.ts.
+ */
+function compareTokenProperties(
+  symbol: string,
+  token: ProductionMap['tokens'][string],
+  info: TokenInfo,
+  snapshot: ChainSnapshot,
+  lineOf: LineOf,
+): RawFinding[] {
+  const findings: RawFinding[] = [];
+  const props = info.properties;
+
+  const unreadable = (field: string): RawFinding =>
+    authority({
+      rule: 'check/token-property-unreadable', severity: 'blocker',
+      title: 'A token property could not be read from the chain',
+      message: `Could not read ${field} for token "${symbol}" from the mirror node, so it was not verified.`,
+      fix: `Try again; the mirror node may be busy.`,
+      file: MAP_FILE, line: lineOf(['tokens', symbol, field]),
+    });
+
+  const mismatch = (field: string, mapValue: string | number, chainValue: string | number, fixedAtCreation: boolean): RawFinding =>
+    authority({
+      rule: 'check/token-property-mismatch', severity: 'blocker',
+      title: `A token's on-chain ${field} differs from the map`,
+      message: `The map says token "${symbol}" has ${field} ${mapValue}, but on ${snapshot.network} it has ${chainValue}.` + (fixedAtCreation ? FIXED_AT_CREATION : ''),
+      fix: field === 'symbol'
+        ? `Update the map or the token's symbol so they agree (changing the symbol on-chain needs the admin key).`
+        : `If the map is right, this id points at a different token than intended: create the intended token and update its id. If the chain is right, update the map.`,
+      file: MAP_FILE, line: lineOf(['tokens', symbol, field]),
+    });
+
+  // Plain values: compare when declared; unread → blocker, never a match.
+  if (token.symbol !== undefined) {
+    if (props?.symbol === undefined) findings.push(unreadable('symbol'));
+    else if (props.symbol !== token.symbol) findings.push(mismatch('symbol', token.symbol, props.symbol, false));
+  }
+  if (token.type !== undefined) {
+    if (props?.type === undefined) findings.push(unreadable('type'));
+    else if (props.type !== token.type) findings.push(mismatch('type', token.type, props.type, true));
+  }
+  if (token.decimals !== undefined) {
+    if (props?.decimals === undefined) findings.push(unreadable('decimals'));
+    else if (props.decimals !== token.decimals) findings.push(mismatch('decimals', token.decimals, props.decimals, true));
+  }
+  if (token.supply_type !== undefined) {
+    if (props?.supplyType === undefined) findings.push(unreadable('supply_type'));
+    else if (props.supplyType !== token.supply_type) findings.push(mismatch('supply_type', token.supply_type, props.supplyType, true));
+  }
+  if (token.max_supply !== undefined) {
+    if (props?.maxSupply === undefined) findings.push(unreadable('max_supply'));
+    else if (stripLeadingZeros(props.maxSupply) !== stripLeadingZeros(token.max_supply)) findings.push(mismatch('max_supply', token.max_supply, props.maxSupply, false));
+  }
+
+  // Treasury: an id comparison against the holder's account (no key comparison).
+  if (token.treasury !== undefined) {
+    const line = lineOf(['tokens', symbol, 'treasury']);
+    const chainTreasury = props?.treasuryAccountId;
+    if (chainTreasury === undefined) {
+      findings.push(unreadable('treasury'));
+    } else {
+      const account = snapshot.holderAccounts[token.treasury];
+      if (!account) {
+        findings.push(authority({
+          rule: 'check/holder-unresolved', severity: 'warning',
+          title: 'Cannot verify the treasury: the holder has no account on this network',
+          message: `The map says ${token.treasury} is the treasury of token "${symbol}", but ${token.treasury} has no account declared on this network, so it cannot be matched to the chain.`,
+          fix: `Add ${token.treasury}'s account for this network to the map.`,
+          file: MAP_FILE, line,
+        }));
+      } else if (account.read.state !== 'ok') {
+        findings.push(authority({
+          rule: 'check/holder-unreadable', severity: 'blocker',
+          title: 'Cannot verify the treasury: the holder account could not be read',
+          message: `The map says ${token.treasury} is the treasury of token "${symbol}", but ${token.treasury}'s account ${account.accountId} could not be read (${account.read.reason ?? account.read.state}).`,
+          fix: `Check the account id and the network, then run check again.`,
+          file: MAP_FILE, line,
+        }));
+      } else if (account.accountId !== chainTreasury) {
+        findings.push(authority({
+          rule: 'check/treasury-mismatch', severity: 'blocker',
+          title: 'A token treasury is not the holder the map names',
+          message: `The map says ${token.treasury} is the treasury of token "${symbol}", but on-chain the treasury is ${chainTreasury}.`,
+          fix: `Change the treasury on-chain (needs the admin key), or update the map.`,
+          file: MAP_FILE, line,
+        }));
+      }
+    }
+  }
+
+  return findings;
+}
+
 export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lineOf: LineOf): RawFinding[] {
   const findings: RawFinding[] = [];
   const holderOf = (name: string): MapHolder | undefined => (name !== 'none' ? map.holders[name] : undefined);
@@ -170,6 +273,8 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
         label: `token "${symbol}" ${role} key`, line: lineOf(['tokens', symbol, 'keys', role]),
       }));
     }
+    // Decided values (symbol, type, decimals, supply, treasury)
+    findings.push(...compareTokenProperties(symbol, token, info, snapshot, lineOf));
   }
 
   // Contracts
