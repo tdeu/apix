@@ -301,8 +301,9 @@ If the provider rejects a model, the error names the variable to set.
   models were updated.
 - Token creation no longer goes through hedera-agent-kit (it lost token
   IDs); contract calls now encode their arguments.
-- Dependencies were patched (no critical or high `npm audit` advisories in
-  production dependencies).
+- Dependencies are patched: since 2.2.1, `npm audit` reports no advisory,
+  development tools included, and CI fails a release with a high or
+  critical advisory in what users install.
 - Commands that did nothing real (`deploy`, several `validate` flags) were
   removed.
 
