@@ -34,7 +34,8 @@ function lineFindings(
   return findings;
 }
 
-/** Native HBAR has 8 decimals (tinybars); the EVM and JSON-RPC relay use 18 (weibars) */
+/** Native HBAR has 8 decimals (tinybars); the JSON-RPC relay boundary uses 18 (weibars).
+ *  Inside the EVM, msg.value / balances are tinybars — only the relay client is 18-decimal. */
 function decimalMix(file: ScannedFile): Finding[] {
   if (file.ext === '.sol' || !HEDERA_SDK_IMPORT.test(file.text)) return [];
   return lineFindings(file, EIGHTEEN_DECIMALS, (line, index) => ({
@@ -43,8 +44,8 @@ function decimalMix(file: ScannedFile): Finding[] {
     severity: 'warning',
     source: 'deterministic',
     title: 'HBAR amounts mixed between 8 and 18 decimals',
-    message: 'This file uses the Hedera SDK (HBAR in tinybars, 8 decimals) and an 18-decimal conversion (EVM weibars). Mixing them is an off-by-10^10 error.',
-    fix: 'Keep one unit per code path: Hbar/Hbar.fromTinybars for SDK calls, 18 decimals only for JSON-RPC/EVM calls, and convert explicitly at the boundary.',
+    message: 'This file uses the Hedera SDK (HBAR in tinybars, 8 decimals) and an 18-decimal conversion (JSON-RPC relay weibars). Mixing them is an off-by-10^10 error.',
+    fix: 'Keep one unit per code path: Hbar/Hbar.fromTinybars for SDK calls, 18 decimals only at the JSON-RPC relay boundary, and convert explicitly there.',
     file: file.rel,
     line: index + 1,
     evidence: maskLine(line),

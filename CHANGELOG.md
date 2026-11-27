@@ -98,6 +98,25 @@
 - The scan's JSON is now `schemaVersion: 2` (adds `id`, `coverage`,
   `suppressed`, `staleAllowlistEntries`).
 
+### Fixed: Hedera units guidance for coding agents
+
+- The agent rules `apix rules` writes (`RULES_VERSION` 1 → 2) had wrong HBAR
+  decimals guidance: it said HBAR is "18 in the EVM", which led an agent to
+  price a Solidity contract in `ether` units (an off-by-10^10 error that
+  passes local tests and reverts on Hedera). The rules now state that inside
+  Solidity `msg.value`, `address.balance` and `call{value: ...}` are tinybars
+  (8 decimals) — price in `25 * 1e8`, never `25 ether` — and warn that local
+  Hardhat/Foundry tests use Ethereum units and pass with amounts that fail on
+  Hedera ([source](https://docs.hedera.com/evm/differences/hbar-decimals)).
+- The mainnet rule now says `npx --no-install apix scan` (runs only the
+  project-local CLI, never downloads), resolving the contradiction with the
+  "never run plain `npx apix`" warning. The same wording was corrected in the
+  `hedera/decimals-8-vs-18` scan rule's comment and message.
+- New "Decisions" section in the rules: when changing a token key, decimals,
+  supply type, unit or id, read `apix.yaml` and update it in the same commit
+  using only fields it already supports, then `apix map validate`; record
+  caveats in a code comment and the PR description, never only in chat.
+
 ## 2.2.1 (2026-11-27)
 
 A security release on top of 2.2.0: no command or behaviour changes.

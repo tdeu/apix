@@ -4,8 +4,10 @@
 // file (AGENTS.md / CLAUDE.md / Cursor rules). Written for agents: short,
 // imperative, and specific enough to change what they generate.
 
-export const RULES_VERSION = 1;
+export const RULES_VERSION = 2;
 
+// HBAR unit guidance below follows Hedera's EVM decimals reference:
+// https://docs.hedera.com/evm/differences/hbar-decimals
 export const CHECKLIST = `## Web3 production rules (maintained by APIX)
 
 This project moves real value on-chain. Mistakes here are irreversible and cost money,
@@ -32,9 +34,22 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
 - Agents and bots that hold or move funds get an explicit limit (amount per day, allowed
   recipients). Never give an automated component unlimited spend.
 
+### Decisions
+- Before changing a token key, decimals, supply type, unit or token id, read apix.yaml.
+  If the change is intended and apix.yaml records that value, update it in the same commit
+  and say so. Only use fields apix.yaml already supports, and run
+  \`npx --no-install apix map validate\` after editing it.
+- Write caveats and limitations (who can call it, what was not tested, assumptions) into a
+  code comment next to the code and into the PR description, never only in chat.
+
 ### Hedera specifics
-- HBAR has 8 decimals natively (tinybars) and 18 in the EVM / JSON-RPC relay (weibars).
-  Never mix the two in one code path; convert explicitly at the boundary.
+- Inside Solidity on Hedera, \`msg.value\`, \`address.balance\` and \`call{value: ...}\` are in
+  tinybars (8 decimals): 1 HBAR = 1e8. \`1 ether\` is 1e18 tinybars, which is 10^10 HBAR.
+  Price in tinybars (\`25 * 1e8\` for 25 HBAR), never \`25 ether\`. The JSON-RPC relay takes
+  weibars (18 decimals) and converts them to tinybars before the EVM runs, so convert only
+  at that client boundary.
+- Local Hardhat or Foundry tests use Ethereum units and will pass with \`ether\` amounts that
+  fail on Hedera. Test anything payable against testnet before trusting it.
 - A native \`TransferTransaction\` to a contract does not run its receive()/fallback().
   To pay a contract and run its logic, use \`ContractExecuteTransaction().setPayableAmount()\`.
 - Fees follow HIP-1261 (Simple Fees). Do not hardcode fee amounts in contracts or code;
@@ -46,8 +61,8 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
 
 ### Mainnet
 - Never run anything against mainnet without an explicit human confirmation.
-- Before touching keys, roles, tokens or contracts, run \`apix scan\` with the APIX CLI
-  installed in this project, and fix every blocker it reports. Never run \`npx apix\`:
-  an unrelated npm package uses that name.
+- Before touching keys, roles, tokens or contracts, run \`npx --no-install apix scan\` (it
+  runs only the APIX CLI installed in this project and never downloads anything) and fix
+  every blocker. Never run plain \`npx apix\`: an unrelated npm package uses that name.
 - Do not silence a finding with \`apix-ignore\` unless a human asked.
 `;
