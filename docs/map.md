@@ -116,9 +116,10 @@ tokens:
 ```
 
 - `max_supply` is in the token's **smallest unit** — what the chain stores. A cap
-  of 1,000,000 tokens with 6 decimals is `"1000000000000"`. Quote it (supplies
-  are int64 and can exceed JavaScript's safe range); only applies to a `finite`
-  supply.
+  of 1,000,000 tokens with 6 decimals is `"1000000000000"`. **Write large values in
+  quotes**: a plain number above 9,007,199,254,740,991 (2^53−1) loses precision, but
+  as a string it is exact at any size (Hedera supplies are int64). Only applies to a
+  `finite` supply.
 - `treasury` names the holder whose account is the token's treasury on-chain.
 - `caveats` are plain text; APIX shows them to coding agents at the start of a
   session. They are stored and validated, never compared against the chain.

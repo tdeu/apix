@@ -209,6 +209,14 @@ describe('compareEntities — decided token values', () => {
     expect(diff[0].title).toContain('max_supply');
   });
 
+  it('compares a beyond-safe-integer max_supply exactly, as strings (no Number rounding)', () => {
+    const m = mapOf('    supply_type: finite\n    max_supply: "100000000000000000"\n');
+    expect(propFindings(m, snapOf({ supplyType: 'finite', maxSupply: '100000000000000000' }))).toEqual([]);
+    const off = propFindings(m, snapOf({ supplyType: 'finite', maxSupply: '100000000000000001' }));
+    expect(off.map(x => x.rule)).toEqual(['check/token-property-mismatch']);
+    expect(off[0].title).toContain('max_supply');
+  });
+
   describe('treasury', () => {
     const m = mapOf('    treasury: shop\n');
     it('matches when the chain treasury is the holder account', () => {

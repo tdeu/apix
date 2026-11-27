@@ -139,6 +139,20 @@ describe('decided token values — schema and cross-checks', () => {
     expect(err!.line).toBe(lineContaining(text, 'max_supply: "1e9"'));
   });
 
+  it('rejects an unquoted integer above 2^53-1 (it would silently round), on its line', () => {
+    const text = 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  s: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  T:\n    id: { testnet: 0.0.2 }\n    supply_type: finite\n    max_supply: 12345678901234567\n';
+    const err = firstError(text, /too large to write as a plain number/);
+    expect(err).toBeDefined();
+    expect(err!.line).toBe(lineContaining(text, 'max_supply: 12345678901234567'));
+  });
+
+  it('accepts the same large value quoted and stores it exactly', () => {
+    const text = 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  s: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  T:\n    id: { testnet: 0.0.2 }\n    supply_type: finite\n    max_supply: "12345678901234567"\n';
+    const parsed = parseMap(text);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.map!.tokens.T.max_supply).toBe('12345678901234567');
+  });
+
   const tok = (body: string[]) =>
     ['apix: 1', 'project: p', 'networks: [testnet]', 'holders:', '  s: { kind: service, account: { testnet: 0.0.1 } }', 'tokens:', '  T:', '    id: { testnet: 0.0.2 }', ...body, ''].join('\n');
 

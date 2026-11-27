@@ -46,18 +46,31 @@ const Decimals = z
 const MAX_SUPPLY_MESSAGE =
   'max_supply must be a whole number in the token\'s smallest unit, e.g. `1000000000` for 1,000 tokens with 6 decimals';
 
+const MAX_SUPPLY_TOO_LARGE =
+  'max_supply is too large to write as a plain number (above 9007199254740991); quote it as a string, e.g. max_supply: "100000000000000000"';
+
 /**
  * A positive whole number in the token's smallest unit. Accepts a YAML integer
  * or a string of digits and stores it as a string, because Hedera supplies are
  * int64 and can exceed JavaScript's safe integer range. Rejects "1e9", "1,000",
  * decimals, zero and negatives.
+ *
+ * A YAML integer above 2^53-1 is rounded to a float before zod sees it (e.g.
+ * 12345678901234567 arrives as ...568), so plain numbers must be safe integers;
+ * larger supplies have to be quoted, where they stay exact at any size.
  */
 const MaxSupply = z
   .union([z.number(), z.string()])
-  .refine(v => {
-    const digits = typeof v === 'number' ? (Number.isInteger(v) ? String(v) : '') : v.trim();
-    return /^\d+$/.test(digits) && !/^0+$/.test(digits);
-  }, MAX_SUPPLY_MESSAGE)
+  .superRefine((v, ctx) => {
+    if (typeof v === 'number') {
+      if (Number.isSafeInteger(v) && v > 0) return;
+      const tooLarge = Number.isInteger(v) && v > Number.MAX_SAFE_INTEGER;
+      ctx.addIssue({ code: 'custom', message: tooLarge ? MAX_SUPPLY_TOO_LARGE : MAX_SUPPLY_MESSAGE });
+      return;
+    }
+    const digits = v.trim();
+    if (!/^\d+$/.test(digits) || /^0+$/.test(digits)) ctx.addIssue({ code: 'custom', message: MAX_SUPPLY_MESSAGE });
+  })
   .transform(v => (typeof v === 'number' ? String(v) : v.trim()));
 
 /** Plain-text notes recorded on a token or contract; shown to agents, not compared. */
