@@ -21,6 +21,17 @@ describe('agent checklist content', () => {
     expect(CHECKLIST).toContain('### Decisions');
   });
 
+  it('tells agents to validate the map after editing it', () => {
+    expect(CHECKLIST).toContain('map validate');
+  });
+
+  it('does not tell agents to write a `caveats:` field the map schema lacks', () => {
+    // The map schema has no `caveats:` field yet; it arrives in APIX-70. Until then,
+    // caveats go in a code comment + the PR. Flip this assertion to `toContain` once
+    // the field exists.
+    expect(CHECKLIST).not.toContain('caveats:');
+  });
+
   it('is published as rules version 2', () => {
     expect(RULES_VERSION).toBe(2);
   });

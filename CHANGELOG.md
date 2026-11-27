@@ -112,9 +112,10 @@
   project-local CLI, never downloads), resolving the contradiction with the
   "never run plain `npx apix`" warning. The same wording was corrected in the
   `hedera/decimals-8-vs-18` scan rule's comment and message.
-- New "Decisions" section in the rules: read/update `apix.yaml` when changing a
-  token key, decimals, supply type, unit or id; record caveats in code, the PR
-  or `apix.yaml`, never only in chat.
+- New "Decisions" section in the rules: when changing a token key, decimals,
+  supply type, unit or id, read `apix.yaml` and update it in the same commit
+  using only fields it already supports, then `apix map validate`; record
+  caveats in a code comment and the PR description, never only in chat.
 
 ## 2.2.1 (2026-11-27)
 

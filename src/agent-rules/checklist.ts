@@ -36,9 +36,11 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
 
 ### Decisions
 - Before changing a token key, decimals, supply type, unit or token id, read apix.yaml.
-  If the change is intended, update apix.yaml in the same commit and say so.
-- Write caveats and limitations (who can call it, what was not tested, assumptions) into
-  the code, the PR description or apix.yaml \`caveats:\`, never only in chat.
+  If the change is intended and apix.yaml records that value, update it in the same commit
+  and say so. Only use fields apix.yaml already supports, and run
+  \`npx --no-install apix map validate\` after editing it.
+- Write caveats and limitations (who can call it, what was not tested, assumptions) into a
+  code comment next to the code and into the PR description, never only in chat.
 
 ### Hedera specifics
 - Inside Solidity on Hedera, \`msg.value\`, \`address.balance\` and \`call{value: ...}\` are in
