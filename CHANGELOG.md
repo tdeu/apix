@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 2.3.0-beta.0 (2026-11-27)
+
+First 2.3.0 beta, published under the `next` npm tag
+(`npm install --save-dev apix-hedera@next`). It adds the coding-agent and
+production tooling on top of 2.2.1 — `scan`, `rules` (with `--hooks`), `map`
+(`validate` / `schema`) and `check` (with `--write`) — and ships the corrected
+Hedera units guidance (`RULES_VERSION` 2). No breaking changes to existing
+commands, and every non-blockchain command still runs with no keys.
+
 ### Added: the production map and the chain check
 
 - `apix check` fails closed: a token, contract, holder account or upgrade slot

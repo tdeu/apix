@@ -104,6 +104,9 @@ Full reference: [docs/commands.md](docs/commands.md).
 
 **Production checks (new, no keys or network):**
 
+> `scan`, `rules`, `map` and `check` are in the 2.3.0 beta:
+> `npm install --save-dev apix-hedera@next`.
+
 - `apix scan` reads a repo and reports leaked keys (in code, in committed
   env files, in browser-exposed variables, in browser code, in git history)
   and common Hedera mistakes (8 vs 18 decimals, ED25519 keys where the EVM
