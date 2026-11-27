@@ -94,6 +94,37 @@ either a holder name or `none`:
 - `none` — the role must not be set on-chain;
 - a role left out of the map is not checked.
 
+A token can also record the values it was **decided** to have. On Hedera the
+symbol, type, decimals, supply type and max supply are fixed when the token is
+created — a session that "changes decimals" is really creating a different
+token — so `apix check` reads each from the mirror node and reports any
+difference as a blocker. Every field is optional; one left out is not checked.
+
+```yaml
+tokens:
+  REWARD:
+    id: { testnet: 0.0.5200001 }
+    symbol: REWARD            # the on-chain symbol (the map key is only a label)
+    type: fungible            # fungible | nft
+    decimals: 6               # 0 to 18
+    supply_type: finite       # finite | infinite
+    max_supply: "1000000000000"  # smallest units: 1,000,000 REWARD at 6 decimals
+    treasury: treasury        # a holder name; the account that holds the supply
+    keys: { admin: treasury, supply: treasury }
+    caveats:
+      - "Supply is fixed; minting beyond max_supply is impossible by design."
+```
+
+- `max_supply` is in the token's **smallest unit** — what the chain stores. A cap
+  of 1,000,000 tokens with 6 decimals is `"1000000000000"`. **Write large values in
+  quotes**: a plain number above 9,007,199,254,740,991 (2^53−1) loses precision, but
+  as a string it is exact at any size (Hedera supplies are int64). Only applies to a
+  `finite` supply.
+- `treasury` names the holder whose account is the token's treasury on-chain.
+- `caveats` are plain text; APIX shows them to coding agents at the start of a
+  session. They are stored and validated, never compared against the chain.
+  Contracts can carry `caveats` too.
+
 ### `contracts`
 
 Each contract has an `id` per network and two orthogonal controls:
@@ -133,9 +164,13 @@ For every token key, contract admin key and upgrade right in the map, `apix
 check` compares the declaration with the chain and reports: a key held by
 someone other than declared, a key set where the map says `none`, a declared
 multisig that is a single key on-chain, an entity not found on the network, and
-a declared key missing on-chain. Anything it could not read (an unreachable
-mirror node, an account it could not fetch) is reported as its own finding,
-never counted as a match. `--write` saves a byte-stable result to
+a declared key missing on-chain. It also compares each **decided value** a token
+records — symbol, type, decimals, supply type, max supply and treasury — and
+reports a difference as a blocker (for type, decimals and supply type it notes
+these are fixed at creation, so the id likely points at a different token than
+intended). Anything it could not read (an unreachable mirror node, an account it
+could not fetch, a value the mirror did not return) is reported as its own
+finding, never counted as a match. `--write` saves a byte-stable result to
 `apix/check.<network>.json`.
 
 See [commands.md](commands.md#the-production-map) for the full options.

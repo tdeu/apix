@@ -45,6 +45,7 @@ function referencedHolders(map: ProductionMap): Set<string> {
   const names = new Set<string>();
   for (const token of Object.values(map.tokens)) {
     for (const holder of Object.values(token.keys)) if (holder && holder !== 'none') names.add(holder);
+    if (token.treasury) names.add(token.treasury);
   }
   for (const contract of Object.values(map.contracts)) {
     if (contract.admin_key !== 'none') names.add(contract.admin_key);

@@ -178,8 +178,7 @@
             },
             "required": [
               "kind",
-              "via",
-              "limits"
+              "via"
             ],
             "additionalProperties": false
           }
@@ -187,7 +186,6 @@
       }
     },
     "tokens": {
-      "default": {},
       "type": "object",
       "propertyNames": {
         "type": "string",
@@ -238,11 +236,49 @@
                 }
               ]
             }
+          },
+          "symbol": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "fungible",
+              "nft"
+            ]
+          },
+          "decimals": {
+            "type": "number"
+          },
+          "supply_type": {
+            "type": "string",
+            "enum": [
+              "finite",
+              "infinite"
+            ]
+          },
+          "max_supply": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "treasury": {
+            "type": "string",
+            "minLength": 1
+          },
+          "caveats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
           }
         },
         "required": [
-          "id",
-          "keys"
+          "id"
         ],
         "additionalProperties": false
       }
@@ -309,12 +345,18 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "caveats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
           }
         },
         "required": [
-          "id",
-          "admin_key",
-          "upgrade"
+          "id"
         ],
         "additionalProperties": false
       }
@@ -342,9 +384,7 @@
     "apix",
     "project",
     "networks",
-    "holders",
-    "tokens",
-    "contracts"
+    "holders"
   ],
   "additionalProperties": false
 }

@@ -32,6 +32,50 @@ const NetworkMap = z
 const HolderRef = z.string().min(1);
 const KeyHolderOrNone = z.union([z.literal('none'), HolderRef]);
 
+/** A token's fungibility and supply model, as decided and recorded in the map. */
+const TokenType = z.enum(['fungible', 'nft']);
+const SupplyTypeSchema = z.enum(['finite', 'infinite']);
+export type MapTokenType = z.infer<typeof TokenType>;
+export type SupplyType = z.infer<typeof SupplyTypeSchema>;
+
+/** 0 to 18 inclusive; a non-integer or out-of-range value gets one clear message. */
+const Decimals = z
+  .number()
+  .refine(n => Number.isInteger(n) && n >= 0 && n <= 18, 'decimals must be a whole number from 0 to 18');
+
+const MAX_SUPPLY_MESSAGE =
+  'max_supply must be a whole number in the token\'s smallest unit, e.g. `1000000000` for 1,000 tokens with 6 decimals';
+
+const MAX_SUPPLY_TOO_LARGE =
+  'max_supply is too large to write as a plain number (above 9007199254740991); quote it as a string, e.g. max_supply: "100000000000000000"';
+
+/**
+ * A positive whole number in the token's smallest unit. Accepts a YAML integer
+ * or a string of digits and stores it as a string, because Hedera supplies are
+ * int64 and can exceed JavaScript's safe integer range. Rejects "1e9", "1,000",
+ * decimals, zero and negatives.
+ *
+ * A YAML integer above 2^53-1 is rounded to a float before zod sees it (e.g.
+ * 12345678901234567 arrives as ...568), so plain numbers must be safe integers;
+ * larger supplies have to be quoted, where they stay exact at any size.
+ */
+const MaxSupply = z
+  .union([z.number(), z.string()])
+  .superRefine((v, ctx) => {
+    if (typeof v === 'number') {
+      if (Number.isSafeInteger(v) && v > 0) return;
+      const tooLarge = Number.isInteger(v) && v > Number.MAX_SAFE_INTEGER;
+      ctx.addIssue({ code: 'custom', message: tooLarge ? MAX_SUPPLY_TOO_LARGE : MAX_SUPPLY_MESSAGE });
+      return;
+    }
+    const digits = v.trim();
+    if (!/^\d+$/.test(digits) || /^0+$/.test(digits)) ctx.addIssue({ code: 'custom', message: MAX_SUPPLY_MESSAGE });
+  })
+  .transform(v => (typeof v === 'number' ? String(v) : v.trim()));
+
+/** Plain-text notes recorded on a token or contract; shown to agents, not compared. */
+const Caveats = z.array(z.string().min(1).max(500));
+
 /** A spending/acting limit on an agent */
 const Limit = z.strictObject({
   action: z.string().min(1),
@@ -69,6 +113,15 @@ export const Holder = z.discriminatedUnion('kind', [PersonHolder, ServiceHolder,
 const Token = z.strictObject({
   id: NetworkMap,
   keys: z.partialRecord(z.enum(TOKEN_KEY_ROLES), KeyHolderOrNone).default({}),
+  // Decided values the token was created with; each optional and checked only when present.
+  symbol: z.string().min(1).optional(),
+  type: TokenType.optional(),
+  decimals: Decimals.optional(),
+  supply_type: SupplyTypeSchema.optional(),
+  max_supply: MaxSupply.optional(),
+  // A holder name (never "none": every token has a treasury).
+  treasury: HolderRef.optional(),
+  caveats: Caveats.optional(),
 });
 
 const Upgrade = z.union([
@@ -86,6 +139,7 @@ const Contract = z.strictObject({
   admin_key: KeyHolderOrNone.default('none'),
   // EVM proxy upgrade rights, or "none"
   upgrade: Upgrade.default('none'),
+  caveats: Caveats.optional(),
 });
 
 const Alerts = z.strictObject({
@@ -111,7 +165,9 @@ export type MapHolder = z.infer<typeof Holder>;
 export type MapToken = z.infer<typeof Token>;
 export type MapContract = z.infer<typeof Contract>;
 
-/** The map as a JSON Schema (draft 2020-12), for editor autocomplete */
+/** The map as a JSON Schema (draft 2020-12), for editor autocomplete.
+ *  Derived from the input side: max_supply accepts a YAML integer or a string of
+ *  digits (it is stored as a string), which the output side could not represent. */
 export function jsonSchema(): object {
-  return z.toJSONSchema(ProductionMapSchema, { target: 'draft-2020-12' });
+  return z.toJSONSchema(ProductionMapSchema, { target: 'draft-2020-12', io: 'input' });
 }

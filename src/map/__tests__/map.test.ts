@@ -98,6 +98,96 @@ describe('parseMap — semantic errors with line numbers', () => {
   it('flags a contract upgrade.by naming a missing holder', () => expect(has(/upgrade\.by names a holder "nobody"/, 15)).toBe(true));
 });
 
+describe('decided token values — schema and cross-checks', () => {
+  const firstError = (text: string, re: RegExp) => parseMap(text).errors.find(e => re.test(e.message));
+
+  it('accepts a full token with every decided value, integer or string max_supply', () => {
+    const text = [
+      'apix: 1', 'project: full', 'networks: [testnet]',
+      'holders:', '  shop: { kind: service, account: { testnet: 0.0.1 } }',
+      'tokens:', '  REWARD:', '    id: { testnet: 0.0.2 }',
+      '    symbol: REWARD', '    type: fungible', '    decimals: 6',
+      '    supply_type: finite', '    max_supply: "1000000000000"',
+      '    treasury: shop', '    caveats: ["minted only by the shop"]', '',
+    ].join('\n');
+    const parsed = parseMap(text);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.map!.tokens.REWARD.max_supply).toBe('1000000000000'); // stored as a string
+    // a YAML integer is accepted too and stored as a string
+    const asInt = parseMap(text.replace('"1000000000000"', '1000000000'));
+    expect(asInt.errors).toEqual([]);
+    expect(asInt.map!.tokens.REWARD.max_supply).toBe('1000000000');
+  });
+
+  it('all existing fixtures still validate unchanged', () => {
+    for (const name of ['clean.apix.yaml', 'risky.apix.yaml']) {
+      expect(parseMap(read(name)).errors).toEqual([]);
+    }
+  });
+
+  it('rejects decimals out of range, on its line', () => {
+    const text = 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  s: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  T:\n    id: { testnet: 0.0.2 }\n    decimals: 20\n';
+    const err = firstError(text, /decimals must be a whole number from 0 to 18/);
+    expect(err).toBeDefined();
+    expect(err!.line).toBe(lineContaining(text, 'decimals: 20'));
+  });
+
+  it('rejects "1e9" for max_supply, on its line', () => {
+    const text = 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  s: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  T:\n    id: { testnet: 0.0.2 }\n    supply_type: finite\n    max_supply: "1e9"\n';
+    const err = firstError(text, /max_supply must be a whole number/);
+    expect(err).toBeDefined();
+    expect(err!.line).toBe(lineContaining(text, 'max_supply: "1e9"'));
+  });
+
+  it('rejects an unquoted integer above 2^53-1 (it would silently round), on its line', () => {
+    const text = 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  s: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  T:\n    id: { testnet: 0.0.2 }\n    supply_type: finite\n    max_supply: 12345678901234567\n';
+    const err = firstError(text, /too large to write as a plain number/);
+    expect(err).toBeDefined();
+    expect(err!.line).toBe(lineContaining(text, 'max_supply: 12345678901234567'));
+  });
+
+  it('accepts the same large value quoted and stores it exactly', () => {
+    const text = 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  s: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  T:\n    id: { testnet: 0.0.2 }\n    supply_type: finite\n    max_supply: "12345678901234567"\n';
+    const parsed = parseMap(text);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.map!.tokens.T.max_supply).toBe('12345678901234567');
+  });
+
+  const tok = (body: string[]) =>
+    ['apix: 1', 'project: p', 'networks: [testnet]', 'holders:', '  s: { kind: service, account: { testnet: 0.0.1 } }', 'tokens:', '  T:', '    id: { testnet: 0.0.2 }', ...body, ''].join('\n');
+
+  it('flags a treasury naming a missing holder, on its line', () => {
+    const text = tok(['    treasury: ghost']);
+    const err = firstError(text, /treasury names a holder "ghost"/);
+    expect(err).toBeDefined();
+    expect(err!.line).toBe(lineContaining(text, 'treasury: ghost'));
+  });
+
+  it('flags max_supply on an infinite supply, on the max_supply line', () => {
+    const text = tok(['    supply_type: infinite', '    max_supply: "1000"']);
+    const err = firstError(text, /max_supply only applies to a finite supply/);
+    expect(err!.line).toBe(lineContaining(text, 'max_supply: "1000"'));
+  });
+
+  it('flags a finite supply with no max_supply, on the supply_type line', () => {
+    const text = tok(['    supply_type: finite']);
+    const err = firstError(text, /a finite supply needs max_supply/);
+    expect(err!.line).toBe(lineContaining(text, 'supply_type: finite'));
+  });
+
+  it('flags max_supply with no supply_type, on the max_supply line', () => {
+    const text = tok(['    max_supply: "1000"']);
+    const err = firstError(text, /max_supply needs supply_type: finite/);
+    expect(err!.line).toBe(lineContaining(text, 'max_supply: "1000"'));
+  });
+
+  it('flags an NFT with non-zero decimals, on the decimals line', () => {
+    const text = tok(['    type: nft', '    decimals: 2']);
+    const err = firstError(text, /an NFT has 0 decimals/);
+    expect(err!.line).toBe(lineContaining(text, 'decimals: 2'));
+  });
+});
+
 describe('reviewMap — authority findings', () => {
   const text = read('risky.apix.yaml');
   const parsed = parseMap(text);

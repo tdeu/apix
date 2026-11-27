@@ -7,7 +7,7 @@
 // exception.
 
 import {
-  ChainAdapter, NetworkName, AccountInfo, TokenInfo, ContractInfo, ProxyInfo,
+  ChainAdapter, NetworkName, AccountInfo, TokenInfo, TokenProperties, ContractInfo, ProxyInfo,
   NormalisedKey, NONE_KEY, TOKEN_KEY_ROLES, TokenKeyRole, ReadStatus,
 } from '../../chain/adapter';
 import { MirrorClient, MirrorOptions, GetResult } from './mirror';
@@ -26,8 +26,42 @@ const TOKEN_KEY_FIELD: Record<TokenKeyRole, string> = {
 
 interface MirrorAccount { key?: MirrorKey | null; evm_address?: string }
 interface MirrorToken { [field: string]: MirrorKey | null | undefined }
+/** The decided-value fields of /tokens/{id} (strings in the mirror response) */
+interface MirrorTokenProps {
+  symbol?: string | null;
+  name?: string | null;
+  type?: string | null;
+  decimals?: string | null;
+  supply_type?: string | null;
+  max_supply?: string | null;
+  treasury_account_id?: string | null;
+}
 interface MirrorContract { admin_key?: MirrorKey | null; evm_address?: string }
 interface MirrorState { state?: Array<{ slot: string; value: string }> }
+
+const TOKEN_TYPE_MAP: Record<string, 'fungible' | 'nft'> = {
+  FUNGIBLE_COMMON: 'fungible',
+  NON_FUNGIBLE_UNIQUE: 'nft',
+};
+const SUPPLY_TYPE_MAP: Record<string, 'finite' | 'infinite'> = {
+  FINITE: 'finite',
+  INFINITE: 'infinite',
+};
+
+/** Map the mirror's /tokens/{id} fields to TokenProperties; unknown/missing → undefined */
+function tokenProperties(body: MirrorTokenProps): TokenProperties {
+  const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+  const decimals = typeof body.decimals === 'string' && /^\d+$/.test(body.decimals) ? Number(body.decimals) : undefined;
+  return {
+    symbol: str(body.symbol),
+    name: str(body.name),
+    type: typeof body.type === 'string' ? TOKEN_TYPE_MAP[body.type] : undefined,
+    decimals,
+    supplyType: typeof body.supply_type === 'string' ? SUPPLY_TYPE_MAP[body.supply_type] : undefined,
+    maxSupply: str(body.max_supply),
+    treasuryAccountId: str(body.treasury_account_id),
+  };
+}
 
 /** Turn a GetResult into a ReadStatus (ok/not-found/error) */
 function readStatus(result: GetResult<unknown>): ReadStatus {
@@ -78,7 +112,8 @@ export class HederaAdapter implements ChainAdapter {
     if (result.state !== 'ok') return { tokenId, read, keys: noKeys() };
     const keys = {} as Record<TokenKeyRole, NormalisedKey>;
     for (const role of TOKEN_KEY_ROLES) keys[role] = normaliseMirrorKey(result.body[TOKEN_KEY_FIELD[role]]);
-    return { tokenId, read, keys };
+    const properties = tokenProperties(result.body as unknown as MirrorTokenProps);
+    return { tokenId, read, keys, properties };
   }
 
   async getContract(contractId: string): Promise<ContractInfo> {
