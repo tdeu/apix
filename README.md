@@ -33,16 +33,27 @@ generate no routes. Tested with Next.js 16.3.6.
 
 ## Quick start
 
+**Already have a Hedera project?** Start with one verdict — `apix verify` runs
+scan, map validate and check and tells you if the code, the map and the chain
+agree, with no keys:
+
+```bash
+npm install --save-dev apix-hedera@next
+npx apix verify --network testnet
+```
+
+To scaffold a new Hedera app from scratch, follow the walkthrough below.
+
 The measured part (the app's install, then `apix add hts` through
 `next build`) took about 6 minutes on a laptop; installing APIX from source
 adds its own `npm ci`. You need Node.js 20+, git, and a free Hedera
 testnet account from [portal.hedera.com](https://portal.hedera.com/faucet)
 (its account ID and DER-encoded private key).
 
-1. Install APIX:
+1. Install APIX (the 2.3 beta, under the `next` tag):
 
    ```bash
-   npm install -g apix-hedera
+   npm install -g apix-hedera@next
    ```
 
 2. Create a Next.js app and add HTS:
@@ -163,7 +174,8 @@ Full reference: [docs/commands.md](docs/commands.md).
   and leave your own hooks alone (`--remove-hooks` takes them out,
   `--skip-hooks` skips them). In a non-interactive run (`claude -p`) an "ask"
   has no human and Claude Code auto-denies it — the hooks are for interactive
-  sessions; CI stays the gate that cannot be bypassed.
+  sessions; CI stays the gate that cannot be bypassed. After running
+  `apix rules --hooks`, **restart Claude Code** so it loads the new hooks.
 - The **production map** ([`apix.yaml`](docs/map.md)) declares who holds
   which key or role on-chain. `apix map validate` checks it is coherent and
   reviews it for authority risks (single-key admin/upgrade, the
