@@ -1,0 +1,126 @@
+# APIX inside your coding agent (MCP)
+
+`apix mcp` starts a local [MCP](https://modelcontextprotocol.io) server, so
+Claude Code, Codex, Cursor or any MCP client can call APIX's checks while it
+builds: "is this safe?" and "what does the map allow?", with the same results
+as the CLI.
+
+It runs on your machine over stdio. No account, no network except the public
+mirror-node reads of `apix_check`.
+
+## Tools
+
+| Tool | Input | Returns |
+|---|---|---|
+| `apix_scan` | `directory` (optional) | Leaked keys and Hedera mistakes in the repo, as `apix scan --json` |
+| `apix_map_validate` | `directory` (optional) | The production map's validation and authority review, as `apix map validate --json` |
+| `apix_map_schema` | none | The JSON Schema of `apix.yaml`, so the agent writes a valid map |
+| `apix_map` | `directory` (optional) | The parsed `apix.yaml` (holders, tokens, contracts), or "no map" |
+| `apix_check` | `directory` (optional), `network` (`testnet` or `mainnet`) | Where the ledger disagrees with the map, as `apix check --json` |
+
+Every result starts with a one-line verdict (for example `apix scan: 4
+blockers, 4 warnings: …`), followed by the JSON.
+
+All tools are read-only: they never write files, send transactions or read
+private keys, and secrets in their output are cut to 6 characters. They only
+read inside one folder, the **root**: the folder the server starts in, or
+`--root <path>`. A `directory` that is absolute or leads outside the root
+(`../`, a symlink) is refused.
+
+## Setup
+
+Install APIX in the project (`npm i -D apix-hedera`), or let `npx` fetch it.
+Use `npx apix-hedera`, never `npx apix`: an unrelated npm package uses that
+name.
+
+> `apix mcp` is new in 2.3.0. With an older version installed, `npx` runs that
+> one and the command is missing: update APIX first.
+
+### Claude Code
+
+From the project folder:
+
+```bash
+claude mcp add --transport stdio apix-hedera -- npx -y apix-hedera mcp
+```
+
+This is for you only, in this project. To share it with your team, add
+`--scope project`: Claude Code then writes it to `.mcp.json` at the project
+root, which you commit:
+
+```json
+{
+  "mcpServers": {
+    "apix-hedera": {
+      "command": "npx",
+      "args": ["-y", "apix-hedera", "mcp"]
+    }
+  }
+}
+```
+
+Claude Code asks for approval the first time it uses a server from
+`.mcp.json`. Check it is connected with `/mcp`.
+
+### Codex
+
+Add the server to the project's `.codex/config.toml` (Codex reads it in
+trusted projects only), or to `~/.codex/config.toml` for every project. The
+Codex CLI, the IDE extension and the desktop app share this configuration.
+
+```toml
+[mcp_servers.apix-hedera]
+command = "npx"
+args = ["-y", "apix-hedera", "mcp"]
+cwd = "/path/to/your/project"
+```
+
+`cwd` is the folder the server starts in, which becomes the root of the
+checks: set it to your project. In the Codex app, `/mcp` shows the connected
+servers.
+
+### Cursor
+
+Create `.cursor/mcp.json` in the project (or `~/.cursor/mcp.json` for every
+project):
+
+```json
+{
+  "mcpServers": {
+    "apix-hedera": {
+      "command": "npx",
+      "args": ["-y", "apix-hedera", "mcp", "--root", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+`${workspaceFolder}` is the folder that contains `.cursor/mcp.json`, so the
+checks stay inside the project. Open **Customize** in the sidebar to see,
+enable or disable the server; if it does not start, open the Output panel and
+pick **MCP Logs**.
+
+### Windows
+
+If your client cannot start `npx` on Windows, run it through `cmd`:
+`"command": "cmd"`, `"args": ["/c", "npx", "-y", "apix-hedera", "mcp"]`
+(with `claude mcp add`: `-- cmd /c npx -y apix-hedera mcp`).
+
+## Try it
+
+In the agent, ask: **"Check this project with APIX."** It should call
+`apix_scan` and report the blockers. To try it on a project with planted
+problems, run `npm run demo:scan` in the APIX repository and start your agent
+in the folder it prints.
+
+## Troubleshooting
+
+- **The agent doesn't see the tools.** Run `npx -y apix-hedera mcp --help`: it
+  should print the command's help. Then restart the agent; most read their MCP
+  configuration only at startup.
+- **"outside the project root".** The agent asked for a folder outside the
+  root. Start the agent in the project folder, or pass `--root`.
+- **`apix_check` reports failed reads.** The public mirror node could not be
+  reached. A failed read is reported as a blocker, never as a pass; try again,
+  or set `APIX_MIRROR_URL_TESTNET` / `APIX_MIRROR_URL_MAINNET` to another
+  mirror.

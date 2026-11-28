@@ -118,7 +118,7 @@ program
     setupLogging(options);
 
     // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
-    const pureJsonCommand = actionCommand.name() === 'hook' || actionCommand.name() === 'schema' || actionCommand.name() === 'brief';
+    const pureJsonCommand = ['hook', 'schema', 'brief', 'mcp'].includes(actionCommand.name());
     if (!options.quiet && !actionCommand.opts().json && !pureJsonCommand) {
       console.log(chalk.bold('APIX'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
@@ -858,7 +858,7 @@ program
       if (network !== 'testnet' && network !== 'mainnet') {
         throw new Error(`--network must be "testnet" or "mainnet", not "${network}".`);
       }
-      const { runCheck, checkExitCode, checkArtifactPath, toArtifact, canonicalJson } = await import('../check');
+      const { runCheck, checkExitCode, checkArtifactPath, toArtifact, canonicalJson, checkJson } = await import('../check');
       const outcome = await runCheck(options.directory, network);
 
       if (outcome.kind === 'checked') {
@@ -875,10 +875,7 @@ program
       }
 
       if (options.json) {
-        const payload = outcome.kind === 'checked'
-          ? outcome.result
-          : { schemaVersion: 1, command: 'check', map: outcome.map, valid: false, errors: outcome.errors };
-        process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
+        process.stdout.write(JSON.stringify(checkJson(outcome), null, 2) + '\n');
       } else {
         const { formatCheck } = await import('../check/report');
         console.log(formatCheck(outcome));
@@ -891,6 +888,31 @@ program
       } else {
         console.error(chalk.red(`❌ check failed: ${message}`));
       }
+      process.exit(2);
+    }
+  });
+
+program
+  .command('mcp')
+  .description('Start a local MCP server (stdio) so coding agents can call APIX\'s checks as read-only tools')
+  .option('--root <path>', 'The only folder the tools may read (default: the current folder)', '.')
+  .addHelpText('after', '\nTools: apix_scan, apix_map_validate, apix_map_schema, apix_map, apix_check. All read-only: no file writes, no transactions, no private keys.\nSetup for Claude Code, Codex and Cursor: see docs/mcp.md.')
+  .action(async (options) => {
+    // stdout carries the MCP protocol: anything else printed there breaks the session
+    console.log = console.info = console.warn = console.debug = (...args: unknown[]) => {
+      process.stderr.write(args.map(String).join(' ') + '\n');
+    };
+    try {
+      const path = require('path');
+      const fs = require('fs');
+      const root = path.resolve(options.root);
+      if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+        throw new Error(`--root "${options.root}" is not a folder.`);
+      }
+      const { startStdioServer } = await import('../mcp/server');
+      await startStdioServer({ root, version: packageJson.version });
+    } catch (error: any) {
+      process.stderr.write(`APIX MCP server failed to start: ${maskSecrets(String(error?.message ?? error))}\n`);
       process.exit(2);
     }
   });

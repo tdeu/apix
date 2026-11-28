@@ -120,6 +120,13 @@ export function checkArtifactPath(directory: string, network: NetworkName): stri
   return path.join(directory, 'apix', `check.${network}.json`);
 }
 
+/** The JSON `apix check --json` prints (also returned by the MCP apix_check tool) */
+export function checkJson(outcome: CheckOutcome): CheckResult | { schemaVersion: 1; command: 'check'; map: string; valid: false; errors: ValidationError[] } {
+  return outcome.kind === 'checked'
+    ? outcome.result
+    : { schemaVersion: 1, command: 'check', map: outcome.map, valid: false, errors: outcome.errors };
+}
+
 /** Exit code: 0 ok, 1 blockers (or warnings with strict), 2 invalid/missing map */
 export function checkExitCode(outcome: CheckOutcome, strict = false): 0 | 1 | 2 {
   if (outcome.kind === 'invalid-map') return 2;

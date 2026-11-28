@@ -119,7 +119,7 @@ From one run in Phase 4 of the revival, on a Windows 10 laptop with about
 Full reference: [docs/commands.md](docs/commands.md).
 
 **No keys needed:** `apix scan`, `apix rules`, `apix map validate`,
-`apix map schema`, `apix check`, `apix analyze`, `apix add <integration>`,
+`apix map schema`, `apix check`, `apix mcp`, `apix analyze`, `apix add <integration>`,
 `apix init`, `apix status`, `apix health`, `apix logs`, `apix last-error`,
 `apix debug-info`, `apix --help`, `apix --version`.
 
@@ -186,6 +186,11 @@ Full reference: [docs/commands.md](docs/commands.md).
   the map — a key held by someone other than declared, a key set where the
   map says `none`, a declared multisig that is a single key on-chain — and
   reports whatever it could not read rather than counting it as a match.
+- **Inside coding agents:** `apix mcp` starts a local MCP server so Claude
+  Code, Codex, Cursor or any MCP client can call `scan`, `map validate`,
+  `map schema`, the map itself and `check` as read-only tools while it
+  builds, with the same results as the CLI. Setup for each agent:
+  [docs/mcp.md](docs/mcp.md).
 - **In CI:** this repository is also a GitHub Action. In a workflow with
   `pull-requests: write`, add `uses: tdeu/apix@<commit>` after
   `actions/checkout` (with `fetch-depth: 0` to search all history): it runs
