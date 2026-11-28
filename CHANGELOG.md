@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added: the hook asks before an irreversible token decision
+
+- The Claude Code PreToolUse hook now **asks the human** (Claude Code
+  `permissionDecision: "ask"`) before an edit sets a token decision that is
+  permanent once the token exists — symbol, decimals, type, supply type, max
+  supply, or a key (admin/supply/freeze/…). A value `apix.yaml` already records
+  is prior approval and passes with no prompt; a value that contradicts the map,
+  or one the map does not record, asks. It never denies a decision (only asks,
+  so a human decides); the secret-key block still wins, and any error falls open.
+- A new Bash matcher asks before a command that targets **mainnet** (`--network
+  mainnet`, `HEDERA_NETWORK=mainnet`, …) and runs a script or tool (node, npx,
+  npm run, hardhat, forge, hiero, …), since it can spend real HBAR.
+- After an edit that sets an unrecorded decision, the PostToolUse hook gives the
+  agent the exact `apix.yaml` lines to record it. APIX never writes `apix.yaml`.
+- The token-create extraction is now a shared `tokenDecisions(text, ext)` used by
+  both `hedera/token-create-contradicts-map` and the hook.
+
 ### Added: three scan rules from the agent run
 
 - `hedera/ether-units-for-hbar` (blocker): a price written in Ethereum units

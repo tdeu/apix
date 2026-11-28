@@ -65,7 +65,13 @@ export function installClaudeHooks(root: string, dryRun = false): HooksAction {
   const before = readSettings(file);
   const base = withoutApix(before);
   const hooks = { ...(base.hooks ?? {}) };
-  hooks.PreToolUse = [...(hooks.PreToolUse ?? []), { matcher: MATCHER, hooks: [{ type: 'command', command: command('pre-tool-use'), timeout: 30 }] }];
+  const pre: HookCommand[] = [{ type: 'command', command: command('pre-tool-use'), timeout: 30 }];
+  hooks.PreToolUse = [
+    ...(hooks.PreToolUse ?? []),
+    { matcher: MATCHER, hooks: pre },
+    // Bash: ask before a command runs against mainnet (same runner, different matcher)
+    { matcher: 'Bash', hooks: pre },
+  ];
   hooks.PostToolUse = [...(hooks.PostToolUse ?? []), { matcher: MATCHER, hooks: [{ type: 'command', command: command('post-tool-use'), timeout: 60 }] }];
   const next = { ...base, hooks };
   const content = JSON.stringify(next, null, 2) + '\n';

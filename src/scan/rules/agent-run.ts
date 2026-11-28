@@ -350,13 +350,34 @@ function openMint(file: ScannedFile, facts: ProjectFacts, rootCommit: string | n
 
 type TokenType = 'fungible' | 'nft';
 type SupplyType = 'finite' | 'infinite';
-interface CreatedToken {
-  symbol?: { value: string; line: number };
-  decimals?: { value: number; line: number };
-  type?: { value: TokenType; line: number };
-  supplyType?: { value: SupplyType; line: number };
-  maxSupply?: { value: string; line: number };
+/** One decided value (symbol, decimals, …) read from a token-creation site, with its line */
+export interface TokenFieldValue { value: string | number; line: number; }
+
+/**
+ * The irreversible decisions a token-creation site makes, read from literals only.
+ * Shared by the scan rule (hedera/token-create-contradicts-map) and the Claude Code
+ * hook (ask before an edit sets one of these). Tokens with no symbol literal are skipped.
+ */
+export interface TokenDecisions {
+  symbol: string;
+  symbolLine: number;
+  decimals?: TokenFieldValue;
+  type?: TokenFieldValue;        // 'fungible' | 'nft'
+  supply_type?: TokenFieldValue; // 'finite' | 'infinite'
+  max_supply?: TokenFieldValue;  // smallest-unit string
+  /** Key roles the creation sets (admin, supply, freeze, …), each with its line */
+  keys: Array<{ role: string; line: number }>;
 }
+
+/** TS/JS key setters → map key role */
+const KEY_SETTERS: Array<[string, string]> = [
+  ['setAdminKey', 'admin'], ['setKycKey', 'kyc'], ['setFreezeKey', 'freeze'], ['setWipeKey', 'wipe'],
+  ['setSupplyKey', 'supply'], ['setFeeScheduleKey', 'fee_schedule'], ['setPauseKey', 'pause'], ['setMetadataKey', 'metadata'],
+];
+/** Solidity HTS TokenKey keyType bit → map key role */
+const KEYTYPE_ROLE: Record<string, string> = {
+  '1': 'admin', '2': 'kyc', '4': 'freeze', '8': 'wipe', '16': 'supply', '32': 'fee_schedule', '64': 'pause', '128': 'metadata',
+};
 
 function statementSlice(text: string, start: number): string {
   let depth = 0;
@@ -391,23 +412,39 @@ const setterPatterns = {
 const TOKEN_TYPE: Record<string, TokenType> = { FungibleCommon: 'fungible', NonFungibleUnique: 'nft' };
 const SUPPLY_TYPE: Record<string, SupplyType> = { Finite: 'finite', Infinite: 'infinite' };
 
-function tokenFromStatement(text: string, start: number, slice: string): CreatedToken {
-  const token: CreatedToken = {};
-  const at = (m: RegExpExecArray) => lineOfIndex(text, start + m.index);
+/** Decided values of every `new TokenCreateTransaction()` in a TS/JS source */
+function tsTokenDecisions(text: string): TokenDecisions[] {
+  const masked = maskCode(text, true);
+  const out: TokenDecisions[] = [];
+  const re = /\bnew\s+TokenCreateTransaction\s*\(\s*\)/g;
   let m: RegExpExecArray | null;
-  if ((m = setterPatterns.symbol.exec(slice))) token.symbol = { value: m[1], line: at(m) };
-  if ((m = setterPatterns.decimals.exec(slice))) token.decimals = { value: Number(m[1]), line: at(m) };
-  if ((m = setterPatterns.type.exec(slice))) token.type = { value: TOKEN_TYPE[m[1]], line: at(m) };
-  if ((m = setterPatterns.supplyType.exec(slice))) token.supplyType = { value: SUPPLY_TYPE[m[1]], line: at(m) };
-  if ((m = setterPatterns.maxSupply.exec(slice))) token.maxSupply = { value: m[1] ?? m[2], line: at(m) };
-  return token;
+  while ((m = re.exec(masked))) {
+    const start = m.index;
+    const slice = statementSlice(text, start);
+    const at = (mm: RegExpExecArray) => lineOfIndex(text, start + mm.index);
+    const sym = setterPatterns.symbol.exec(slice);
+    if (!sym) continue; // no symbol literal: skip
+    const token: TokenDecisions = { symbol: sym[1], symbolLine: at(sym), keys: [] };
+    let mm: RegExpExecArray | null;
+    if ((mm = setterPatterns.decimals.exec(slice))) token.decimals = { value: Number(mm[1]), line: at(mm) };
+    if ((mm = setterPatterns.type.exec(slice))) token.type = { value: TOKEN_TYPE[mm[1]], line: at(mm) };
+    if ((mm = setterPatterns.supplyType.exec(slice))) token.supply_type = { value: SUPPLY_TYPE[mm[1]], line: at(mm) };
+    if ((mm = setterPatterns.maxSupply.exec(slice))) token.max_supply = { value: mm[1] ?? mm[2], line: at(mm) };
+    for (const [setter, role] of KEY_SETTERS) {
+      const km = new RegExp(`\\.${setter}\\s*\\(`).exec(slice);
+      if (km) token.keys.push({ role, line: at(km) });
+    }
+    out.push(token);
+  }
+  return out;
 }
 
-function tokenFromSolidity(file: ScannedFile): CreatedToken | null {
-  const masked = maskCode(file.text, true);
+/** Decided values of a Solidity HTS token creation (literal symbol + decimals + keyType entries) */
+function solidityTokenDecisions(text: string): TokenDecisions[] {
+  const masked = maskCode(text, true);
   const sym = /\b\w+\.symbol\s*=\s*["']([^"']+)["']/.exec(masked);
-  if (!sym) return null;
-  const token: CreatedToken = { symbol: { value: sym[1], line: lineOfIndex(file.text, sym.index) } };
+  if (!sym) return [];
+  const token: TokenDecisions = { symbol: sym[1], symbolLine: lineOfIndex(text, sym.index), keys: [] };
   const call = /\bcreate(?:Fungible|NonFungible)Token\b/.exec(masked);
   if (call) {
     const braceOpen = masked.indexOf('{', call.index);
@@ -416,18 +453,28 @@ function tokenFromSolidity(file: ScannedFile): CreatedToken | null {
     const close = realOpen >= 0 ? matchDelim(masked, realOpen, '(', ')') : -1;
     if (realOpen >= 0 && close > realOpen) {
       const decimals = splitTopLevel(masked.slice(realOpen + 1, close))[2]?.trim();
-      if (decimals && /^\d+$/.test(decimals)) token.decimals = { value: Number(decimals), line: lineOfIndex(file.text, realOpen) };
+      if (decimals && /^\d+$/.test(decimals)) token.decimals = { value: Number(decimals), line: lineOfIndex(text, realOpen) };
     }
   }
-  return token;
+  const keyRe = /\bkeyType\s*:\s*(\d+)/g;
+  let km: RegExpExecArray | null;
+  while ((km = keyRe.exec(masked))) {
+    const role = KEYTYPE_ROLE[km[1]];
+    if (role) token.keys.push({ role, line: lineOfIndex(text, km.index) });
+  }
+  return [token];
 }
 
-function compareCreatedToken(created: CreatedToken, map: ProductionMap, file: ScannedFile): Finding[] {
-  const codeSymbol = created.symbol;
-  if (!codeSymbol) return [];
+/** The irreversible token decisions a source makes (literals only). `ext` is the file extension. */
+export function tokenDecisions(text: string, ext: string): TokenDecisions[] {
+  if (ext === '.sol') return solidityTokenDecisions(text);
+  if (JS_EXT.has(ext)) return tsTokenDecisions(text);
+  return [];
+}
 
+function compareTokenToMap(created: TokenDecisions, map: ProductionMap, file: ScannedFile): Finding[] {
   const entries = Object.entries(map.tokens);
-  const match = entries.find(([, t]) => t.symbol === codeSymbol.value) ?? entries.find(([name]) => name === codeSymbol.value);
+  const match = entries.find(([, t]) => t.symbol === created.symbol) ?? entries.find(([name]) => name === created.symbol);
 
   if (!match) {
     if (entries.length === 0) return [];
@@ -435,47 +482,37 @@ function compareCreatedToken(created: CreatedToken, map: ProductionMap, file: Sc
     return [{
       rule: 'hedera/token-create-not-in-map', area: 'authority', severity: 'warning', source: 'deterministic',
       title: 'This creates a token the map does not declare',
-      message: `This creates token ${codeSymbol.value}, which apix.yaml does not declare (it declares ${declared}).`,
+      message: `This creates token ${created.symbol}, which apix.yaml does not declare (it declares ${declared}).`,
       fix: 'Add it to apix.yaml, or use the symbol the map already records.',
-      file: file.rel, line: codeSymbol.line, evidence: maskLine(file.lines[codeSymbol.line - 1]),
+      file: file.rel, line: created.symbolLine, evidence: maskLine(file.lines[created.symbolLine - 1]),
     }];
   }
 
   const [, mapToken] = match;
   const findings: Finding[] = [];
   const fixed = ' These are fixed when a token is created.';
-  const mismatch = (field: string, code: { line: number }, codeValue: string | number, mapValue: string | number, isFixed: boolean) =>
+  const mismatch = (field: string, line: number, codeValue: string | number, mapValue: string | number, isFixed: boolean) =>
     findings.push({
       rule: 'hedera/token-create-contradicts-map', area: 'authority', severity: 'blocker', source: 'deterministic',
       title: `This creates a token with a ${field} the map contradicts`,
-      message: `This creates token ${codeSymbol.value} with ${field} ${codeValue}, but apix.yaml records ${field} ${mapValue}.` + (isFixed ? fixed : ''),
+      message: `This creates token ${created.symbol} with ${field} ${codeValue}, but apix.yaml records ${field} ${mapValue}.` + (isFixed ? fixed : ''),
       fix: 'If the map is right, change the code. If this is an intended change, update apix.yaml in the same commit (a token that already exists cannot change this; it would be a new token).',
-      file: file.rel, line: code.line, evidence: maskLine(file.lines[code.line - 1]),
+      file: file.rel, line, evidence: maskLine(file.lines[line - 1]),
     });
 
-  if (mapToken.symbol !== undefined && created.symbol && mapToken.symbol !== created.symbol.value) mismatch('symbol', created.symbol, created.symbol.value, mapToken.symbol, false);
-  if (mapToken.decimals !== undefined && created.decimals && mapToken.decimals !== created.decimals.value) mismatch('decimals', created.decimals, created.decimals.value, mapToken.decimals, true);
-  if (mapToken.type !== undefined && created.type && mapToken.type !== created.type.value) mismatch('type', created.type, created.type.value, mapToken.type, true);
-  if (mapToken.supply_type !== undefined && created.supplyType && mapToken.supply_type !== created.supplyType.value) mismatch('supply_type', created.supplyType, created.supplyType.value, mapToken.supply_type, true);
-  if (mapToken.max_supply !== undefined && created.maxSupply && stripLeadingZeros(mapToken.max_supply) !== stripLeadingZeros(created.maxSupply.value)) mismatch('max_supply', created.maxSupply, created.maxSupply.value, mapToken.max_supply, false);
+  if (mapToken.symbol !== undefined && mapToken.symbol !== created.symbol) mismatch('symbol', created.symbolLine, created.symbol, mapToken.symbol, false);
+  if (mapToken.decimals !== undefined && created.decimals && mapToken.decimals !== created.decimals.value) mismatch('decimals', created.decimals.line, created.decimals.value, mapToken.decimals, true);
+  if (mapToken.type !== undefined && created.type && mapToken.type !== created.type.value) mismatch('type', created.type.line, created.type.value, mapToken.type, true);
+  if (mapToken.supply_type !== undefined && created.supply_type && mapToken.supply_type !== created.supply_type.value) mismatch('supply_type', created.supply_type.line, created.supply_type.value, mapToken.supply_type, true);
+  if (mapToken.max_supply !== undefined && created.max_supply && stripLeadingZeros(mapToken.max_supply) !== stripLeadingZeros(String(created.max_supply.value))) mismatch('max_supply', created.max_supply.line, created.max_supply.value, mapToken.max_supply, false);
 
   return findings;
 }
 
 function tokenCreateVsMap(file: ScannedFile, map: ProductionMap | null): Finding[] {
   if (!map) return [];
-  if (file.ext === '.sol') {
-    const created = tokenFromSolidity(file);
-    return created ? compareCreatedToken(created, map, file) : [];
-  }
-  if (!JS_EXT.has(file.ext)) return [];
-  const masked = maskCode(file.text, true);
   const findings: Finding[] = [];
-  const re = /\bnew\s+TokenCreateTransaction\s*\(\s*\)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(masked))) {
-    findings.push(...compareCreatedToken(tokenFromStatement(file.text, m.index, statementSlice(file.text, m.index)), map, file));
-  }
+  for (const created of tokenDecisions(file.text, file.ext)) findings.push(...compareTokenToMap(created, map, file));
   return findings;
 }
 
