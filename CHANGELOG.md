@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 2.3.0-beta.1 (2026-11-28)
+
+The second 2.3.0 beta, published under the `next` npm tag
+(`npm install --save-dev apix-hedera@next`). On top of 2.3.0-beta.0 it adds:
+decided token values recorded in `apix.yaml` and verified by `apix check`
+(APIX-70); three scan rules from a real coding-agent run — HBAR amounts written
+in Ethereum units, open mints, and token creation that contradicts the map
+(APIX-68); Claude Code hooks that ask before an irreversible token decision or a
+mainnet command (APIX-71), make the agent record the caveats it stated before it
+finishes (APIX-72), and brief it on the recorded decisions at session start
+(APIX-73); `apix brief`; and `apix verify`, one command that runs scan, map
+validate and check and gives a single verdict (APIX-41). No breaking changes;
+every non-blockchain command still runs with no keys. After `apix rules --hooks`,
+restart Claude Code so the new hooks load.
+
 ### Added: `apix verify` — scan, map and check with one verdict
 
 - `apix verify [dir] [--network testnet|mainnet] [--strict] [--json] [--write]
