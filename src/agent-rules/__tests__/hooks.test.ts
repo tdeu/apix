@@ -112,6 +112,35 @@ describe('the hard stop: ask before an irreversible token decision', () => {
     expect(reason).toMatch(/update apix.yaml in the same commit/);
   });
 
+  it('names the recorded token (the rename question) when the created symbol is not in the map', () => {
+    const root = tmp();
+    withMap(root, REWARD_6);
+    const reason = preToolUseDecision({ tool_name: 'Write', tool_input: { file_path: 'scripts/create.ts', content: CREATE('RWD', 0) } }, root) ?? '';
+    expect(reason).toMatch(/creates token RWD/);
+    expect(reason).toMatch(/REWARD/);
+    expect(reason).toMatch(/decimals 6/); // REWARD's recorded value
+    expect(reason).toMatch(/replace/);
+    expect(reason.length).toBeLessThanOrEqual(400);
+  });
+
+  it('lists every recorded token (up to the cap) when the new symbol matches none', () => {
+    const root = tmp();
+    const twoTokens = `apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  op: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  REWARD:\n    id: { testnet: 0.0.2 }\n    symbol: REWARD\n    decimals: 6\n  CREDIT:\n    id: { testnet: 0.0.3 }\n    symbol: CREDIT\n    decimals: 2\n`;
+    withMap(root, twoTokens);
+    const reason = preToolUseDecision({ tool_name: 'Write', tool_input: { file_path: 'scripts/create.ts', content: CREATE('LOYAL', 0) } }, root) ?? '';
+    expect(reason).toMatch(/REWARD/);
+    expect(reason).toMatch(/CREDIT/);
+    expect(reason.length).toBeLessThanOrEqual(400);
+  });
+
+  it('keeps the generic wording when there is no map', () => {
+    const root = tmp();
+    const reason = preToolUseDecision({ tool_name: 'Write', tool_input: { file_path: 'scripts/create.ts', content: CREATE('RWD', 0) } }, root) ?? '';
+    expect(reason).toMatch(/creates token RWD/);
+    expect(reason).not.toMatch(/replace/);
+    expect(reason).toMatch(/apix map schema/);
+  });
+
   it('does not ask when an edit only changes a comment in a token-creating file', () => {
     const root = tmp();
     fs.writeFileSync(path.join(root, 'create.ts'), `// note\n${CREATE('REWARD', 6)}`);
@@ -162,6 +191,16 @@ describe('the hard stop: ask before an irreversible token decision', () => {
     expect(note).toMatch(/Record this decision in apix.yaml now/);
     expect(note).toContain('tokens:\n  REWARD:');
     expect(note).toMatch(/decimals: 6/);
+  });
+
+  it('PostToolUse points at the recorded token when the edit creates a different one', () => {
+    const root = tmp();
+    withMap(root, REWARD_6);
+    const input = { tool_name: 'Write', tool_input: { file_path: 'create.ts', content: CREATE('RWD', 0) } };
+    preToolUseDecision(input, root);
+    fs.writeFileSync(path.join(root, 'create.ts'), input.tool_input.content);
+    const note = postToolUseNote(input, root) ?? '';
+    expect(note).toMatch(/apix.yaml also records REWARD; if RWD replaces it, remove or update that entry\./);
   });
 });
 

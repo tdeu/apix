@@ -127,6 +127,36 @@ function fieldEquals(field: DecisionField, codeValue: string | number, mapValue:
   return codeValue === mapValue;
 }
 
+/** Display symbol of a map token (its `symbol` field, else the token's name) */
+function mapSymbol(name: string, token: MapToken): string {
+  return token.symbol ?? name;
+}
+
+/** "REWARD (decimals 6, supply_type infinite)" — a map token with its recorded decided fields */
+function mapTokenLabel(name: string, token: MapToken): string {
+  const fields: string[] = [];
+  for (const f of DECISION_FIELDS) if (token[f] !== undefined) fields.push(`${f} ${token[f]}`);
+  const sym = mapSymbol(name, token);
+  return fields.length ? `${sym} (${fields.join(', ')})` : sym;
+}
+
+/**
+ * The reason to ask when an edit creates a token the map does not declare, naming
+ * the tokens apix.yaml does record so a rename is a conscious choice. The question
+ * is never truncated; the list of recorded tokens shrinks to fit the 400-char cap.
+ */
+function renameReason(symbol: string, createdList: string, map: ProductionMap): string {
+  const entries = Object.entries(map.tokens);
+  const first = mapSymbol(entries[0][0], entries[0][1]);
+  const question = `If ${symbol} is meant to replace ${first}, that is a new token, not a change: approve only if that is intended, then update apix.yaml in the same commit.`;
+  const build = (labels: string[]) =>
+    `APIX: this edit creates token ${symbol}${createdList}, which apix.yaml does not declare. apix.yaml records ${labels.join(', ')}. ${question}`;
+  let labels = entries.slice(0, 3).map(([name, t]) => mapTokenLabel(name, t));
+  while (labels.length > 1 && build(labels).length > 400) labels = labels.slice(0, -1);
+  if (build(labels).length > 400) labels = [first]; // last resort: the bare first symbol
+  return truncate(build(labels));
+}
+
 interface Change { symbol: string; field: DecisionField | 'symbol' | 'key'; role?: string; value: string | number }
 
 /** New or changed decisions in `after` versus `before` (same token symbol) */
@@ -208,13 +238,18 @@ function editTokenDecision(input: HookInput, root: string): string | null {
   }
   if (contradictions.length === 0 && unrecorded.length === 0) return null;
 
-  // Hand the record-in-map note to PostToolUse (keyed by the file), when there are unrecorded decisions
   const symbol = (unrecorded[0] ?? contradictions[0]).symbol;
+  const mapHasTokens = !!map && Object.keys(map.tokens).length > 0;
+  const inMap = !!map && !!findMapToken(map, symbol);
+
+  // Hand the record-in-map note to PostToolUse (keyed by the file), when there are unrecorded decisions
   if (unrecorded.length > 0) {
     const record = recordYaml(symbol, unrecorded);
     if (record) {
+      const firstEntry = map ? Object.entries(map.tokens)[0] : undefined;
+      const payload = { ...record, newSymbol: symbol, rename: mapHasTokens && !inMap && firstEntry ? mapSymbol(firstEntry[0], firstEntry[1]) : undefined };
       try {
-        fs.writeFileSync(decisionTempFile(abs), JSON.stringify(record));
+        fs.writeFileSync(decisionTempFile(abs), JSON.stringify(payload));
       } catch {
         /* best effort */
       }
@@ -230,6 +265,9 @@ function editTokenDecision(input: HookInput, root: string): string | null {
   }
 
   const list = unrecorded.filter(c => c.field !== 'symbol').slice(0, 5).map(labelValue).join(', ');
+  // The created token is not in a map that declares other tokens: a rename is the real question
+  if (mapHasTokens && !inMap && map) return renameReason(symbol, list ? ` (${list})` : '', map);
+
   const tail = map ? 'then record them in apix.yaml.' : 'then record them in apix.yaml (run `npx --no-install apix map schema` for the format).';
   const head = list ? `APIX: this edit creates token ${symbol} with ${list}.` : `APIX: this edit creates token ${symbol}.`;
   return truncate(`${head} These are permanent once the token exists. Approve only if these are the intended values, ${tail}`);
@@ -278,7 +316,7 @@ function recordNote(input: HookInput, root: string): string | null {
   const filePath = input.tool_input?.file_path;
   if (!filePath) return null;
   const file = decisionTempFile(path.resolve(root, filePath));
-  let data: { yaml?: string; keys?: string[] };
+  let data: { yaml?: string; keys?: string[]; newSymbol?: string; rename?: string };
   try {
     if (!fs.existsSync(file)) return null;
     data = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -288,7 +326,8 @@ function recordNote(input: HookInput, root: string): string | null {
   }
   if (!data.yaml) return null;
   const keys = (data.keys ?? []).length ? `\nAlso record who holds each key (${(data.keys ?? []).join(', ')}) under this token's \`keys:\`.` : '';
-  return `Record this decision in apix.yaml now (these values are permanent once the token exists):\n\n${data.yaml}${keys}`;
+  const rename = data.rename && data.newSymbol ? `\napix.yaml also records ${data.rename}; if ${data.newSymbol} replaces it, remove or update that entry.` : '';
+  return `Record this decision in apix.yaml now (these values are permanent once the token exists):\n\n${data.yaml}${keys}${rename}`;
 }
 
 /** Findings in the file the agent just changed, as a note for the agent, or null */

@@ -9,8 +9,10 @@
   permanent once the token exists — symbol, decimals, type, supply type, max
   supply, or a key (admin/supply/freeze/…). A value `apix.yaml` already records
   is prior approval and passes with no prompt; a value that contradicts the map,
-  or one the map does not record, asks. It never denies a decision (only asks,
-  so a human decides); the secret-key block still wins, and any error falls open.
+  or one the map does not record, asks. When the edit creates a symbol the map
+  does not declare, the prompt names the tokens the map does record, so a rename
+  (a new token, not a change) is a conscious choice. It never denies a decision
+  (only asks, so a human decides); the secret-key block still wins, errors fall open.
 - A new Bash matcher asks before a command that targets **mainnet** (`--network
   mainnet`, `HEDERA_NETWORK=mainnet`, …) and runs a script or tool (node, npx,
   npm run, hardhat, forge, hiero, …), since it can spend real HBAR.
