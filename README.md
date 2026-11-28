@@ -131,12 +131,21 @@ Full reference: [docs/commands.md](docs/commands.md).
   `AGENTS.md` (plus `CLAUDE.md` and a Cursor rule when the project has
   them), between markers, without touching the rest of the file.
   `apix rules --print` shows them first. When the project uses Claude Code
-  (a `.claude/` folder, or `--hooks`), it also installs two hooks: before
-  an edit, refuse one that writes a private key into code or a secret into
-  a public variable; after an edit, tell the agent what `apix scan` found
-  in that file. They run the APIX installed in the project, never block
-  the session when APIX is missing, and leave your own hooks alone
-  (`--remove-hooks` takes them out, `--skip-hooks` skips them).
+  (a `.claude/` folder, or `--hooks`), it also installs hooks. **Before an
+  edit it blocks** (refuses) one that writes a private key into code or a
+  secret into a public variable. **Before an edit it asks you** (a hard stop,
+  never a silent block) when the edit sets an irreversible token decision —
+  a symbol, decimals, type, supply type, max supply or a key — that is new or
+  contradicts `apix.yaml`; a value `apix.yaml` already records is pre-approved
+  and passes without a prompt. It also **asks before a Bash command that
+  targets mainnet** and runs a script. **After an edit** it tells the agent
+  what `apix scan` found and, for a new decision, the exact `apix.yaml` lines
+  to record. The hooks run the APIX installed in the project, never block the
+  session when APIX is missing, never deny a decision (only ask, so you decide),
+  and leave your own hooks alone (`--remove-hooks` takes them out,
+  `--skip-hooks` skips them). In a non-interactive run (`claude -p`) an "ask"
+  has no human and Claude Code auto-denies it — the hooks are for interactive
+  sessions; CI stays the gate that cannot be bypassed.
 - The **production map** ([`apix.yaml`](docs/map.md)) declares who holds
   which key or role on-chain. `apix map validate` checks it is coherent and
   reviews it for authority risks (single-key admin/upgrade, the
