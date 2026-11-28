@@ -1,12 +1,12 @@
 {
   "name": "apix-hedera",
-  "version": "2.3.0-beta.1",
+  "version": "2.3.0-beta.2",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "apix-hedera",
-      "version": "2.3.0-beta.1",
+      "version": "2.3.0-beta.2",
       "dependencies": {
         "@anthropic-ai/sdk": "^0.122.0",
         "@hiero-ledger/proto": "2.32.0",
@@ -23,6 +23,7 @@
         "inquirer": "^9.2.12",
         "openai": "^6.49.0",
         "ora": "^5.4.1",
+        "protobufjs": "^8.6.6",
         "uuid": "^11.1.1",
         "yaml": "2.9.1",
         "zod": "^4.6.7"
@@ -1331,6 +1332,18 @@
         }
       ],
       "license": "MIT"
+    },
+    "node_modules/protobufjs": {
+      "version": "8.8.1",
+      "resolved": "https://registry.npmjs.org/protobufjs/-/protobufjs-8.8.1.tgz",
+      "integrity": "sha512-d9e9179bjXSJdpJ3+R9fP8hzXsnKLyxTjHLG1dUzje8a27pPyXCe6PrcRtgx2rjoM3IZzHd2vAs+6J/BsO1k7Q==",
+      "license": "BSD-3-Clause",
+      "dependencies": {
+        "long": "^5.3.2"
+      },
+      "engines": {
+        "node": ">=12.0.0"
+      }
     },
     "node_modules/pump": {
       "version": "3.0.4",

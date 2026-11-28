@@ -1,6 +1,6 @@
 {
   "name": "apix-hedera",
-  "version": "2.3.0-beta.1",
+  "version": "2.3.0-beta.2",
   "description": "CLI that adds working Hedera integrations (HTS, HCS, smart contracts, wallet) to Next.js apps, with optional AI help",
   "main": "dist/cli/index.js",
   "bin": {
@@ -37,6 +37,7 @@
     "proof:testnet": "ts-node --transpile-only scripts/testnet-proof.ts",
     "audit:mocks": "./scripts/audit-mocks.sh",
     "audit:prod": "node scripts/audit-prod.mjs",
+    "release:check": "node scripts/release-check.mjs",
     "shrinkwrap": "node scripts/shrinkwrap.mjs",
     "precommit": "npm run build:check && npm run lint && npm test",
     "validate:env": "node -e \"require('dotenv').config(); console.log('Environment check (values not shown):'); ['HEDERA_ACCOUNT_ID', 'HEDERA_PRIVATE_KEY', 'HEDERA_NETWORK', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY'].forEach(key => console.log(key + ':', process.env[key] ? 'set' : 'missing'));\"",
@@ -106,6 +107,7 @@
     "inquirer": "^9.2.12",
     "openai": "^6.49.0",
     "ora": "^5.4.1",
+    "protobufjs": "^8.6.6",
     "uuid": "^11.1.1",
     "yaml": "2.9.1",
     "zod": "^4.6.7"

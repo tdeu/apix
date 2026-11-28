@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 2.3.0-beta.2 (2026-11-28)
+
+### Fixed: chain commands crashed when installed from npm (missing protobufjs)
+
+- `@hiero-ledger/proto` has a peer dependency on `protobufjs ^8.6.6`, but the
+  shipped `npm-shrinkwrap.json` only nested protobufjs under `@hiero-ledger/sdk`,
+  so a registry install left the top-level `@hiero-ledger/proto` unable to resolve
+  it. Anything that loads the Hedera SDK — `apix verify`, `apix check`,
+  `apix create-token` — crashed with `Cannot find module 'protobufjs/minimal.js'`.
+  2.3.0-beta.0 and beta.1 are affected; 2.2.1 is not. `protobufjs` is now a direct
+  dependency, so it is hoisted next to `@hiero-ledger/proto`. A new
+  `npm run release:check` reproduces a real registry install from the tarball
+  (the shrinkwrap honoured as the root lockfile) and loads the SDK, so a broken
+  shipped tree cannot slip through again — our local-tarball checks never saw it,
+  because installing a local `.tgz` ignores the bundled shrinkwrap. It runs in CI.
+
 ## 2.3.0-beta.1 (2026-11-28)
 
 The second 2.3.0 beta, published under the `next` npm tag

@@ -43,6 +43,11 @@ jobs:
           actual="$(node dist/cli/index.js --version)"
           echo "expected=$expected actual=$actual"
           test "$actual" = "$expected"
+      # Reproduce a real registry install (shrinkwrap honoured as the root
+      # lockfile) and load the Hedera SDK; catches a broken shipped tree like the
+      # 2.3.0-beta protobufjs crash, which local-tarball installs never saw
+      - name: Release install check
+        run: npm run release:check
 
   # Does `apix add` produce code that installs, type-checks and builds in a
   # fresh create-next-app project? (scripts/e2e-generate.ts)
