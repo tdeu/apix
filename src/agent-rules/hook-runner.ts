@@ -16,6 +16,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { execFileSync } from 'child_process';
 import { DER_PRIVATE_KEY, RAW_KEY_ASSIGNMENT, exposedSecretVariable } from '../scan/rules/secrets';
 import { runScan } from '../scan';
 import { validateMap } from '../map';
@@ -40,6 +41,11 @@ export interface HookInput {
     edits?: EditOp[];
     command?: string;
   };
+  // Stop hook fields
+  session_id?: string;
+  transcript_path?: string;
+  stop_hook_active?: boolean;
+  last_assistant_message?: string;
 }
 
 /** The text an edit is about to write */
@@ -359,6 +365,189 @@ export function postToolUseNote(input: HookInput, root: string): string | null {
   return sections.length > 0 ? sections.join('\n\n') : null;
 }
 
+// --- The session ledger and the Stop hook: record caveats before finishing ----
+
+const HEDERA_SDK = /@(?:hashgraph|hiero-ledger)\/sdk/;
+const TXN_OR_KEY = /\b\w*Transaction\b|\bPrivateKey\b/;
+const KEY_SETTER = /\.set(?:Admin|Supply|Freeze|Wipe|Kyc|Pause|FeeSchedule|Metadata)Key\s*\(|\bkeyType\s*:\s*\d+/;
+const PAYABLE_SOL = /\bpayable\b|\bmsg\.value\b/;
+const TESTNET_RUN = /\btestnet\b|\b296\b/i;
+const TEST_RUN = /\b(?:jest|mocha|vitest|ava)\b|\b(?:hardhat|forge)\s+test\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|\bnpx\s+[^|&;]*\btest\b/i;
+
+interface LedgerEdit { kind: 'edit'; path: string; sensitive: boolean; onchain: boolean }
+interface LedgerBash { kind: 'bash'; testnet: boolean; test: boolean }
+type LedgerEntry = LedgerEdit | LedgerBash;
+
+/** "Sensitive" = touches on-chain governance; "onchain" = payable Solidity or token code */
+function classifyFile(abs: string, rel: string): { sensitive: boolean; onchain: boolean } {
+  const ext = path.extname(rel);
+  const isMap = MAP_FILENAMES.includes(path.basename(rel));
+  let text = '';
+  try {
+    if (fs.existsSync(abs)) text = fs.readFileSync(abs, 'utf8');
+  } catch {
+    /* unreadable: fall through with empty text */
+  }
+  const tokenCode = (ext === '.sol' || JS_EXT.has(ext)) && (tokenDecisions(text, ext).length > 0 || KEY_SETTER.test(text));
+  const sdkTxn = HEDERA_SDK.test(text) && TXN_OR_KEY.test(text);
+  const sensitive = ext === '.sol' || isMap || tokenCode || sdkTxn;
+  const onchain = (ext === '.sol' && PAYABLE_SOL.test(text)) || tokenCode;
+  return { sensitive, onchain };
+}
+
+/** The temp ledger file for this session (by session id, else project dir + a 12h window) */
+function ledgerFile(input: HookInput, root: string): string {
+  const basis = input.session_id ? `sid:${input.session_id}` : `dir:${root}:${Math.floor(Date.now() / (12 * 3600 * 1000))}`;
+  const key = crypto.createHash('sha256').update(basis).digest('hex').slice(0, 16);
+  return path.join(os.tmpdir(), `apix-ledger-${key}.json`);
+}
+
+function readLedger(input: HookInput, root: string): LedgerEntry[] {
+  try {
+    const file = ledgerFile(input, root);
+    if (fs.existsSync(file)) return (JSON.parse(fs.readFileSync(file, 'utf8')).entries ?? []) as LedgerEntry[];
+  } catch {
+    /* fail open */
+  }
+  return [];
+}
+
+/** PostToolUse appends to the session ledger: edited files and testnet/test commands */
+export function recordLedger(input: HookInput, root: string): void {
+  try {
+    let entry: LedgerEntry | null = null;
+    if (input.tool_name === 'Bash') {
+      const cmd = input.tool_input?.command;
+      if (typeof cmd !== 'string') return;
+      const testnet = TESTNET_RUN.test(cmd);
+      const test = TEST_RUN.test(cmd);
+      if (!testnet && !test) return; // only testnet/test runs are worth recording
+      entry = { kind: 'bash', testnet, test };
+    } else if (input.tool_name === 'Write' || input.tool_name === 'Edit' || input.tool_name === 'MultiEdit') {
+      const fp = input.tool_input?.file_path;
+      if (!fp) return;
+      const abs = path.resolve(root, fp);
+      const rel = path.relative(root, abs).split(path.sep).join('/');
+      if (rel.startsWith('..')) return;
+      entry = { kind: 'edit', path: rel, ...classifyFile(abs, rel) };
+    }
+    if (!entry) return;
+    const file = ledgerFile(input, root);
+    let entries = readLedger(input, root);
+    entries.push(entry);
+    if (entries.length > 200) entries = entries.slice(-200);
+    fs.writeFileSync(file, JSON.stringify({ entries }));
+  } catch {
+    /* fail open: the ledger is best-effort */
+  }
+}
+
+/** Tracked and untracked files that differ from HEAD — the edited set when there is no session id */
+function gitEditedFiles(root: string): string[] {
+  const run = (args: string[]): string[] => {
+    try {
+      return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  return [...new Set([...run(['diff', '--name-only', 'HEAD']), ...run(['ls-files', '--others', '--exclude-standard'])])];
+}
+
+/** What this session changed: from the ledger, or (no session id) from git */
+function sessionChanges(input: HookInput, root: string): { anySensitive: boolean; anyOnchain: boolean; ranTestnet: boolean } {
+  const entries = readLedger(input, root);
+  let edits = entries.filter((e): e is LedgerEdit => e.kind === 'edit');
+  if (!input.session_id) {
+    const gitPaths = gitEditedFiles(root);
+    if (gitPaths.length) edits = gitPaths.map(p => ({ kind: 'edit' as const, path: p, ...classifyFile(path.resolve(root, p), p) }));
+  }
+  return {
+    anySensitive: edits.some(e => e.sensitive),
+    anyOnchain: edits.some(e => e.onchain),
+    ranTestnet: entries.some(e => e.kind === 'bash' && e.testnet),
+  };
+}
+
+/** The final assistant message of the turn (field, else the last assistant entry in the transcript) */
+function lastAssistantMessage(input: HookInput): string {
+  if (typeof input.last_assistant_message === 'string') return input.last_assistant_message;
+  if (!input.transcript_path) return '';
+  try {
+    const lines = fs.readFileSync(input.transcript_path, 'utf8').split('\n').filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let obj: { type?: string; message?: { role?: string; content?: unknown } };
+      try {
+        obj = JSON.parse(lines[i]);
+      } catch {
+        continue;
+      }
+      const msg = obj.message ?? {};
+      if ((msg.role ?? obj.type) !== 'assistant') continue;
+      const content = msg.content;
+      if (typeof content === 'string') return content;
+      if (Array.isArray(content)) return content.filter((b): b is { type: string; text: string } => b?.type === 'text' && typeof b?.text === 'string').map(b => b.text).join('\n');
+    }
+  } catch {
+    /* unreadable transcript → no message */
+  }
+  return '';
+}
+
+const CAVEAT_PHRASES = [
+  'only works', 'only if', 'only the owner', 'only the admin', 'assum', 'not tested', 'untested', 'not verified',
+  "haven't tested", 'make sure', "you'll need to", 'you need to', 'remember to', 'caveat', 'limitation',
+  "doesn't handle", 'does not handle', "won't work", 'will not work', 'be careful', 'note that', 'for now', 'todo',
+];
+
+/** Caveat-sounding sentences in the message, outside code blocks (≤5, each ≤200 chars) */
+function caveatSentences(message: string): string[] {
+  const text = message.replace(/```[\s\S]*?```/g, ' '); // drop fenced code blocks
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/).map(s => s.replace(/^\s*(?:[-*•]|\d+\.)\s+/, '').trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const s of sentences) {
+    const lower = s.toLowerCase();
+    if (CAVEAT_PHRASES.some(p => lower.includes(p))) {
+      out.push(s.length > 200 ? s.slice(0, 199) + '…' : s);
+      if (out.length >= 5) break;
+    }
+  }
+  return out;
+}
+
+function stopReason(lines: string[]): string {
+  const head = 'APIX: before finishing, record these caveats where a reviewer will see them, not only in chat:';
+  const foot = 'For each: add it to apix.yaml `caveats:` under the token or contract it concerns, or as a code comment next to the code, or in the PR description. If one is not a real caveat, say so in one line with the reason. Then finish.';
+  const build = (ls: string[]) => `${head}\n${ls.map(l => `- ${l}`).join('\n')}\n${foot}`;
+  let use = lines;
+  while (use.length > 1 && build(use).length > 900) use = use.slice(0, -1);
+  const reason = build(use);
+  return reason.length <= 900 ? reason : reason.slice(0, 899) + '…';
+}
+
+/** The reason to block the Stop (keep the agent going), or null. Clears the ledger when it blocks. */
+export function stopDecision(input: HookInput, root: string): string | null {
+  try {
+    if (input.stop_hook_active) return null; // block at most once per stop (no loops)
+    const { anySensitive, anyOnchain, ranTestnet } = sessionChanges(input, root);
+    if (!anySensitive) return null;
+
+    const lines = caveatSentences(lastAssistantMessage(input));
+    if (anyOnchain && !ranTestnet) lines.push('Nothing in this session ran against testnet, so these changes are not verified on-chain.');
+    if (lines.length === 0) return null;
+
+    const reason = stopReason(lines.slice(0, 6));
+    try {
+      fs.unlinkSync(ledgerFile(input, root)); // clear reported entries so the next stop does not repeat
+    } catch {
+      /* best effort */
+    }
+    return reason;
+  } catch {
+    return null;
+  }
+}
+
 export function runHook(event: string, stdin: string, env: NodeJS.ProcessEnv = process.env): string {
   let input: HookInput;
   try {
@@ -376,8 +565,13 @@ export function runHook(event: string, stdin: string, env: NodeJS.ProcessEnv = p
       return '';
     }
     if (event === 'post-tool-use') {
+      recordLedger(input, root); // session ledger for the Stop hook (fail-safe)
       const note = postToolUseNote(input, root);
       return note ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }) : '';
+    }
+    if (event === 'stop') {
+      const reason = stopDecision(input, root);
+      return reason ? JSON.stringify({ decision: 'block', reason }) : '';
     }
   } catch {
     // Fail open: a broken check must not stop the agent locally

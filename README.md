@@ -140,7 +140,12 @@ Full reference: [docs/commands.md](docs/commands.md).
   and passes without a prompt. It also **asks before a Bash command that
   targets mainnet** and runs a script. **After an edit** it tells the agent
   what `apix scan` found and, for a new decision, the exact `apix.yaml` lines
-  to record. The hooks run the APIX installed in the project, never block the
+  to record. **Before the agent finishes**, when the session changed a contract
+  or token, it **blocks the stop once** and makes the agent write down the
+  caveats it stated in chat (and, if nothing ran against testnet, that the
+  changes are unverified on-chain) — into `apix.yaml` `caveats:`, a code comment,
+  or the PR description, so they outlive the chat. APIX never writes those files
+  itself; it asks the agent to. The hooks run the APIX installed in the project, never block the
   session when APIX is missing, never deny a decision (only ask, so you decide),
   and leave your own hooks alone (`--remove-hooks` takes them out,
   `--skip-hooks` skips them). In a non-interactive run (`claude -p`) an "ask"

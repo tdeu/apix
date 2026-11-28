@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added: a Stop hook makes agents record the caveats they state
+
+- When a session changed a contract or token, the Claude Code Stop hook **blocks
+  the stop once** (Claude Code `{"decision":"block"}`) and tells the agent to
+  record the caveats it stated in chat — "only works for the owner", "not tested
+  on testnet", "you'll need to…", etc. — where a reviewer will see them: in
+  `apix.yaml` `caveats:`, a code comment, or the PR description. If payable
+  Solidity or token code changed and nothing ran against testnet, it adds that
+  the changes are not verified on-chain. `stop_hook_active` prevents loops;
+  everything falls open on error. **APIX never writes those files — it asks.**
+- PostToolUse now keeps a small session ledger under the temp dir (edited files,
+  whether each is sensitive, and testnet/test commands) so the Stop hook knows
+  what changed; a new Bash PostToolUse matcher records testnet/test runs. No file
+  contents or secrets are stored; the ledger is capped and cleared after it is
+  reported. Without a session id it falls back to `git diff` for the edited set.
+
 ### Added: the hook asks before an irreversible token decision
 
 - The Claude Code PreToolUse hook now **asks the human** (Claude Code
