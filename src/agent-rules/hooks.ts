@@ -26,7 +26,7 @@ type HookCommand = { type: 'command'; command: string; timeout?: number };
 type MatcherGroup = { matcher?: string; hooks: HookCommand[] };
 type Settings = { hooks?: Record<string, MatcherGroup[]>; [key: string]: unknown };
 
-function command(event: 'pre-tool-use' | 'post-tool-use' | 'stop'): string {
+function command(event: 'pre-tool-use' | 'post-tool-use' | 'stop' | 'session-start'): string {
   // The project's own APIX (never `npx apix`: that npm name belongs to another package)
   return `"\${CLAUDE_PROJECT_DIR}/node_modules/${HOOK_SIGNATURE}${event} 2>/dev/null || true`;
 }
@@ -81,6 +81,11 @@ export function installClaudeHooks(root: string, dryRun = false): HooksAction {
   ];
   // Stop: before the agent finishes, make it record the caveats it stated in chat
   hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ type: 'command', command: command('stop'), timeout: 30 }] }];
+  // SessionStart: brief the agent on the decisions recorded in apix.yaml
+  hooks.SessionStart = [
+    ...(hooks.SessionStart ?? []),
+    { matcher: 'startup|resume|clear|compact', hooks: [{ type: 'command', command: command('session-start'), timeout: 20 }] },
+  ];
   const next = { ...base, hooks };
   const content = JSON.stringify(next, null, 2) + '\n';
   if (existed && content === fs.readFileSync(file, 'utf8')) return 'unchanged';
