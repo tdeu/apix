@@ -4,7 +4,7 @@
 // file (AGENTS.md / CLAUDE.md / Cursor rules). Written for agents: short,
 // imperative, and specific enough to change what they generate.
 
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 // HBAR unit guidance below follows Hedera's EVM decimals reference:
 // https://docs.hedera.com/evm/differences/hbar-decimals
@@ -61,8 +61,9 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
 
 ### Mainnet
 - Never run anything against mainnet without an explicit human confirmation.
-- Before touching keys, roles, tokens or contracts, run \`npx --no-install apix scan\` (it
-  runs only the APIX CLI installed in this project and never downloads anything) and fix
-  every blocker. Never run plain \`npx apix\`: an unrelated npm package uses that name.
+- Before touching keys, roles, tokens or contracts, run \`npx --no-install apix verify\` (it
+  runs scan, map validate and check and gives one verdict; runs only the APIX CLI installed
+  in this project and never downloads anything) and fix every blocker. Never run plain
+  \`npx apix\`: an unrelated npm package uses that name.
 - Do not silence a finding with \`apix-ignore\` unless a human asked.
 `;

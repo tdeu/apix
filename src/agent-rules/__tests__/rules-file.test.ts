@@ -29,7 +29,7 @@ describe('apix rules', () => {
     expect(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8')).toBe(first);
   });
 
-  it('replaces an existing v1 block in place with v2 and leaves text around it untouched', () => {
+  it('replaces an existing older block in place with the current version and leaves text around it untouched', () => {
     const before = `# Top\n\n${BEGIN_MARKER} v1 -->\nold rules\n${END_MARKER}\n\n## Bottom\n`;
     const { content, action } = mergeSection(before);
     expect(action).toBe('updated');
@@ -37,9 +37,9 @@ describe('apix rules', () => {
     // only the APIX block changed; content outside the markers is untouched
     expect(content.startsWith('# Top\n\n')).toBe(true);
     expect(content.endsWith('\n## Bottom\n')).toBe(true);
-    // the replacement carries the current (v2) corrected guidance
+    // the replacement carries the current (corrected) guidance
     expect(content).toContain(`${BEGIN_MARKER} v${RULES_VERSION} -->`);
-    expect(RULES_VERSION).toBe(2);
+    expect(RULES_VERSION).toBeGreaterThanOrEqual(2);
     expect(content).toContain('### Decisions');
     expect(content).toContain('tinybars');
     expect(content).not.toContain('18 in the EVM');
