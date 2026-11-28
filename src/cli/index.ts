@@ -118,7 +118,7 @@ program
     setupLogging(options);
 
     // Show minimal header unless in quiet mode (or when stdout must stay pure JSON)
-    const pureJsonCommand = actionCommand.name() === 'hook' || actionCommand.name() === 'schema';
+    const pureJsonCommand = actionCommand.name() === 'hook' || actionCommand.name() === 'schema' || actionCommand.name() === 'brief';
     if (!options.quiet && !actionCommand.opts().json && !pureJsonCommand) {
       console.log(chalk.bold('APIX'), chalk.gray(`v${packageJson.version}`));
       if (options.verbose) {
@@ -776,6 +776,18 @@ mapCommand
   .action(async () => {
     const { jsonSchema } = await import('../map');
     process.stdout.write(JSON.stringify(jsonSchema(), null, 2) + '\n');
+    process.exit(0);
+  });
+
+program
+  .command('brief')
+  .description('Print the session-start brief: the token and key decisions recorded in apix.yaml (no keys needed)')
+  .option('--json', 'Print as JSON: { "brief": "..." }')
+  .action(async (options) => {
+    const { buildBrief } = await import('../agent-rules/brief');
+    const brief = buildBrief(process.cwd()) ?? '';
+    if (options.json) process.stdout.write(JSON.stringify({ brief }) + '\n');
+    else if (brief) process.stdout.write(brief + '\n');
     process.exit(0);
   });
 

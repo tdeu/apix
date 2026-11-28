@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added: a session-start brief of the recorded decisions
+
+- When a Claude Code session starts (or resumes, clears or compacts), a
+  SessionStart hook injects a short brief of what `apix.yaml` records — project
+  and networks, each token's symbol/decimals/supply/treasury/keys/ids, the
+  caveats, the contracts and holders, and the last `apix check` counts if
+  committed — so the agent starts knowing what is already decided. Capped at
+  ~2800 characters (then "…more in apix.yaml"); public structure only, never a
+  key or env value. An invalid or missing map produces a one-line pointer to
+  `apix map validate` / `apix map schema` instead.
+- `apix brief` prints the same text (`--json` for `{ "brief": "..." }`); no keys
+  needed. `installClaudeHooks` adds the SessionStart group
+  (`startup|resume|clear|compact`); `removeClaudeHooks` strips it.
+
 ### Added: a Stop hook makes agents record the caveats they state
 
 - When a session changed a contract or token, the Claude Code Stop hook **blocks

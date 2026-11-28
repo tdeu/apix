@@ -23,6 +23,7 @@ import { validateMap } from '../map';
 import { MAP_FILENAMES, loadMap } from '../map/parse';
 import { ProductionMap, MapToken } from '../map/schema';
 import { tokenDecisions, TokenDecisions } from '../scan/rules/agent-run';
+import { buildBrief } from './brief';
 
 const JS_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 
@@ -572,6 +573,10 @@ export function runHook(event: string, stdin: string, env: NodeJS.ProcessEnv = p
     if (event === 'stop') {
       const reason = stopDecision(input, root);
       return reason ? JSON.stringify({ decision: 'block', reason }) : '';
+    }
+    if (event === 'session-start') {
+      const brief = buildBrief(root);
+      return brief ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: brief } }) : '';
     }
   } catch {
     // Fail open: a broken check must not stop the agent locally

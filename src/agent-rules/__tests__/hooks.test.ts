@@ -31,6 +31,9 @@ describe('installing the hooks', () => {
     expect(s.hooks.PostToolUse.map((g: { matcher: string }) => g.matcher)).toEqual(['Write|Edit|MultiEdit', 'Bash']);
     expect(s.hooks.Stop).toHaveLength(1); // the APIX Stop hook (record caveats before finishing)
     expect(s.hooks.Stop[0].hooks[0].command).toContain('hook stop');
+    expect(s.hooks.SessionStart).toHaveLength(1); // the APIX session-start brief
+    expect(s.hooks.SessionStart[0].matcher).toBe('startup|resume|clear|compact');
+    expect(s.hooks.SessionStart[0].hooks[0].command).toContain('hook session-start');
     expect(JSON.stringify(s)).not.toContain('npx apix');
     expect(s.hooks.PostToolUse[0].hooks[0].command).toBe('"${CLAUDE_PROJECT_DIR}/node_modules/.bin/apix" hook post-tool-use 2>/dev/null || true');
   });
@@ -294,6 +297,17 @@ describe('the Stop hook: record caveats before finishing', () => {
     const out = JSON.parse(runHook('stop', JSON.stringify({ session_id: s, last_assistant_message: 'This only works for the contract owner.' }), { CLAUDE_PROJECT_DIR: root } as NodeJS.ProcessEnv));
     expect(out.decision).toBe('block');
     expect(out.reason).toContain('This only works for the contract owner.');
+  });
+});
+
+describe('the session-start brief hook', () => {
+  it('emits the SessionStart additionalContext JSON, and nothing on malformed input', () => {
+    const root = tmp();
+    fs.writeFileSync(path.join(root, 'apix.yaml'), 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  op: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  REWARD:\n    id: { testnet: 0.0.2 }\n    decimals: 6\n');
+    const out = JSON.parse(runHook('session-start', JSON.stringify({ hook_event_name: 'SessionStart', source: 'compact' }), { CLAUDE_PROJECT_DIR: root } as NodeJS.ProcessEnv));
+    expect(out.hookSpecificOutput).toMatchObject({ hookEventName: 'SessionStart' });
+    expect(out.hookSpecificOutput.additionalContext).toContain('REWARD');
+    expect(runHook('session-start', 'not json')).toBe('');
   });
 });
 
