@@ -836,7 +836,7 @@ program
 
 program
   .command('hook <event>', { hidden: true })
-  .description('Run inside a Claude Code hook (pre-tool-use, post-tool-use); reads the hook JSON on stdin')
+  .description('Run inside a Claude Code hook (pre-tool-use, post-tool-use, stop); reads the hook JSON on stdin')
   .action(async (event) => {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer);

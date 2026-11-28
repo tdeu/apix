@@ -5,7 +5,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { installClaudeHooks, removeClaudeHooks, SETTINGS_PATH, HOOK_SIGNATURE } from '../hooks';
-import { preToolUseVerdict, preToolUseDecision, postToolUseNote, runHook } from '../hook-runner';
+import { preToolUseVerdict, preToolUseDecision, postToolUseNote, recordLedger, stopDecision, runHook } from '../hook-runner';
+import { execFileSync } from 'child_process';
 import { DER_PRIVATE_PREFIXES } from '../../scan/rules/secrets';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'apix-hooks-'));
@@ -26,7 +27,10 @@ describe('installing the hooks', () => {
     expect(s.hooks.PreToolUse).toHaveLength(3); // the user's, APIX Write|Edit|MultiEdit, APIX Bash
     expect(s.hooks.PreToolUse[0]).toEqual(mine);
     expect(s.hooks.PreToolUse.map((g: { matcher: string }) => g.matcher)).toEqual(['Bash', 'Write|Edit|MultiEdit', 'Bash']);
-    expect(s.hooks.PostToolUse).toHaveLength(1);
+    expect(s.hooks.PostToolUse).toHaveLength(2); // APIX Write|Edit|MultiEdit, APIX Bash (session ledger)
+    expect(s.hooks.PostToolUse.map((g: { matcher: string }) => g.matcher)).toEqual(['Write|Edit|MultiEdit', 'Bash']);
+    expect(s.hooks.Stop).toHaveLength(1); // the APIX Stop hook (record caveats before finishing)
+    expect(s.hooks.Stop[0].hooks[0].command).toContain('hook stop');
     expect(JSON.stringify(s)).not.toContain('npx apix');
     expect(s.hooks.PostToolUse[0].hooks[0].command).toBe('"${CLAUDE_PROJECT_DIR}/node_modules/.bin/apix" hook post-tool-use 2>/dev/null || true');
   });
@@ -201,6 +205,95 @@ describe('the hard stop: ask before an irreversible token decision', () => {
     fs.writeFileSync(path.join(root, 'create.ts'), input.tool_input.content);
     const note = postToolUseNote(input, root) ?? '';
     expect(note).toMatch(/apix.yaml also records REWARD; if RWD replaces it, remove or update that entry\./);
+  });
+});
+
+describe('the Stop hook: record caveats before finishing', () => {
+  let sid = 0;
+  // A fresh session id per test so ledgers never collide
+  const session = () => `sess-${Date.now()}-${sid++}`;
+  const SOL_PAYABLE = `contract Market { function buy() external payable { require(msg.value > 0); } }\n`;
+  const SOL_PLAIN = `contract Lib { function add(uint a) external pure returns (uint) { return a + 1; } }\n`;
+
+  // simulate a PostToolUse edit of `rel` with `content` in this session
+  const edited = (root: string, session_id: string, rel: string, content: string) => {
+    fs.writeFileSync(path.join(root, rel), content);
+    recordLedger({ session_id, tool_name: 'Write', tool_input: { file_path: rel } }, root);
+  };
+  const stop = (root: string, session_id: string, last: string, over = {}) =>
+    stopDecision({ session_id, last_assistant_message: last, ...over }, root);
+
+  it('blocks and quotes a caveat the agent stated after a sensitive edit', () => {
+    const root = tmp();
+    const s = session();
+    edited(root, s, 'Market.sol', SOL_PAYABLE);
+    const reason = stop(root, s, 'Done. This only works for the contract owner.');
+    expect(reason).toMatch(/before finishing, record these caveats/);
+    expect(reason).toContain('This only works for the contract owner.');
+  });
+
+  it('does not block a second time (stop_hook_active)', () => {
+    const root = tmp();
+    const s = session();
+    edited(root, s, 'Market.sol', SOL_PAYABLE);
+    expect(stop(root, s, 'This only works for the contract owner.', { stop_hook_active: true })).toBeNull();
+  });
+
+  it('does not block when no sensitive file was edited', () => {
+    const root = tmp();
+    const s = session();
+    edited(root, s, 'README.md', '# docs\n');
+    expect(stop(root, s, 'This only works for the contract owner. I have not tested it.')).toBeNull();
+  });
+
+  it('adds the derived verification caveat when payable Solidity changed without a testnet run', () => {
+    const root = tmp();
+    const s = session();
+    edited(root, s, 'Market.sol', SOL_PAYABLE);
+    const reason = stop(root, s, 'All done, looks good.') ?? '';
+    expect(reason).toMatch(/not verified on-chain/);
+    expect(reason).not.toMatch(/only works/);
+  });
+
+  it('does not add the derived caveat when a testnet command ran', () => {
+    const root = tmp();
+    const s = session();
+    edited(root, s, 'Market.sol', SOL_PAYABLE);
+    recordLedger({ session_id: s, tool_name: 'Bash', tool_input: { command: 'npx hardhat test --network testnet' } }, root);
+    expect(stop(root, s, 'All done, looks good.')).toBeNull();
+  });
+
+  it('ignores caveat wording inside a code block', () => {
+    const root = tmp();
+    const s = session();
+    edited(root, s, 'Market.sol', SOL_PAYABLE); // payable → derived caveat will fire
+    const reason = stop(root, s, 'Here is the snippet:\n```solidity\n// this only works for the owner\n```\nDone.') ?? '';
+    expect(reason).not.toContain('this only works for the owner');
+    expect(reason).toMatch(/not verified on-chain/); // the derived line still fires
+  });
+
+  it('falls back to git diff for the edited set when session_id is missing', () => {
+    const root = tmp();
+    execFileSync('git', ['-c', 'user.email=t@a.dev', '-c', 'user.name=t', 'init', '-q'], { cwd: root });
+    fs.writeFileSync(path.join(root, 'Market.sol'), SOL_PLAIN); // tracked, non-payable
+    execFileSync('git', ['-c', 'user.email=t@a.dev', '-c', 'user.name=t', 'add', '-A'], { cwd: root });
+    execFileSync('git', ['-c', 'user.email=t@a.dev', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: root });
+    fs.writeFileSync(path.join(root, 'Market.sol'), SOL_PAYABLE); // now changed (git diff sees it)
+    const reason = stopDecision({ last_assistant_message: 'This only works for the owner.' }, root); // no session_id
+    expect(reason).toContain('This only works for the owner.');
+  });
+
+  it('makes no decision on malformed input', () => {
+    expect(runHook('stop', 'not json')).toBe('');
+  });
+
+  it('emits the Stop block JSON Claude Code expects', () => {
+    const root = tmp();
+    const s = session();
+    edited(root, s, 'Market.sol', SOL_PAYABLE);
+    const out = JSON.parse(runHook('stop', JSON.stringify({ session_id: s, last_assistant_message: 'This only works for the contract owner.' }), { CLAUDE_PROJECT_DIR: root } as NodeJS.ProcessEnv));
+    expect(out.decision).toBe('block');
+    expect(out.reason).toContain('This only works for the contract owner.');
   });
 });
 

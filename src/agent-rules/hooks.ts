@@ -26,7 +26,7 @@ type HookCommand = { type: 'command'; command: string; timeout?: number };
 type MatcherGroup = { matcher?: string; hooks: HookCommand[] };
 type Settings = { hooks?: Record<string, MatcherGroup[]>; [key: string]: unknown };
 
-function command(event: 'pre-tool-use' | 'post-tool-use'): string {
+function command(event: 'pre-tool-use' | 'post-tool-use' | 'stop'): string {
   // The project's own APIX (never `npx apix`: that npm name belongs to another package)
   return `"\${CLAUDE_PROJECT_DIR}/node_modules/${HOOK_SIGNATURE}${event} 2>/dev/null || true`;
 }
@@ -72,7 +72,15 @@ export function installClaudeHooks(root: string, dryRun = false): HooksAction {
     // Bash: ask before a command runs against mainnet (same runner, different matcher)
     { matcher: 'Bash', hooks: pre },
   ];
-  hooks.PostToolUse = [...(hooks.PostToolUse ?? []), { matcher: MATCHER, hooks: [{ type: 'command', command: command('post-tool-use'), timeout: 60 }] }];
+  const post: HookCommand[] = [{ type: 'command', command: command('post-tool-use'), timeout: 60 }];
+  hooks.PostToolUse = [
+    ...(hooks.PostToolUse ?? []),
+    { matcher: MATCHER, hooks: post },
+    // Bash: record testnet/test runs in the session ledger (for the Stop hook)
+    { matcher: 'Bash', hooks: post },
+  ];
+  // Stop: before the agent finishes, make it record the caveats it stated in chat
+  hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ type: 'command', command: command('stop'), timeout: 30 }] }];
   const next = { ...base, hooks };
   const content = JSON.stringify(next, null, 2) + '\n';
   if (existed && content === fs.readFileSync(file, 'utf8')) return 'unchanged';
