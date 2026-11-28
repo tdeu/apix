@@ -80,6 +80,16 @@ testnet account from [portal.hedera.com](https://portal.hedera.com/faucet)
    curl -X POST http://localhost:3000/api/tokens/transfer -H "content-type: application/json" -d '{"tokenId":"0.0.TOKEN","toAccountId":"0.0.RECIPIENT","amount":1000}'
    ```
 
+6. Before you ship or hand off, get one verdict — no keys needed:
+
+   ```bash
+   apix verify --network testnet
+   ```
+
+   It runs `scan` (leaked keys, Hedera mistakes), `map validate` (who holds
+   which key) and `check` (the chain matches the map), and prints **Code / Map /
+   Chain** with a single "Verified / Not verified" line. Run it in CI too.
+
 The full walk-through is in [docs/getting-started.md](docs/getting-started.md).
 
 ### Measured timings

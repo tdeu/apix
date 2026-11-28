@@ -13,8 +13,8 @@ describe('agent checklist content', () => {
     expect(CHECKLIST).toContain('25 * 1e8');
   });
 
-  it('tells agents to run the project-local scan, not plain npx apix', () => {
-    expect(CHECKLIST).toContain('npx --no-install apix scan');
+  it('tells agents to run the project-local verify, not plain npx apix', () => {
+    expect(CHECKLIST).toContain('npx --no-install apix verify');
   });
 
   it('has a Decisions section', () => {
@@ -31,7 +31,7 @@ describe('agent checklist content', () => {
     expect(CHECKLIST).toContain('caveats:');
   });
 
-  it('is published as rules version 2', () => {
-    expect(RULES_VERSION).toBe(2);
+  it('is published as rules version 3', () => {
+    expect(RULES_VERSION).toBe(3);
   });
 });

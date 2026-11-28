@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added: `apix verify` — scan, map and check with one verdict
+
+- `apix verify [dir] [--network testnet|mainnet] [--strict] [--json] [--write]
+  [--no-history]` runs the three production checks in order — `scan` (repo),
+  `map validate`, then `check` (public mirror-node GETs, read-only) — each always
+  run so a failing step never hides the others. The chain step runs only when the
+  map is valid and declares the chosen network (default the map's first); with no
+  map you get a warning (not a blocker) and a pointer to `apix map schema`.
+  Output groups findings into **Code / Map / Chain** with one verdict line
+  ("Verified: no blockers" or "Not verified: N blockers (code/map/chain)").
+  Exit codes 0 / 1 / 2 as elsewhere. `--write` saves a byte-stable
+  `apix/verify.<network>.json` (the artifact a future task can anchor on HCS) and
+  keeps writing `apix/check.<network>.json` for the session brief. No keys, no AI.
+- The agent checklist now points at `apix verify` instead of `apix scan`
+  (`RULES_VERSION` 2 → 3). The GitHub Action already runs all three in one
+  comment, so it is unchanged. README quick start leads with `apix verify`.
+
 ### Added: a session-start brief of the recorded decisions
 
 - When a Claude Code session starts (or resumes, clears or compacts), a

@@ -792,6 +792,55 @@ program
   });
 
 program
+  .command('verify [dir]')
+  .description('Run scan, map validate and check, and give one verdict (read-only; no keys needed)')
+  .option('--network <network>', "Network to check against: testnet or mainnet (default: the map's first)")
+  .option('--strict', 'Also exit 1 on warnings, not only on blockers')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .option('--write [file]', 'Also write a byte-stable apix/verify.<network>.json (and apix/check.<network>.json)')
+  .option('--no-history', 'Skip searching git history for committed keys')
+  .addHelpText('after', '\nExit codes: 0 = no blockers (or warnings without --strict), 1 = blockers (or warnings with --strict), 2 = the map is invalid.\nRuns scan (repo), map validate, then check (public mirror-node GETs only). A failing step never hides the others, and whatever cannot be read is a blocker, never a pass.')
+  .action(async (dir, options) => {
+    const fs = require('fs');
+    const path = require('path');
+    try {
+      const directory = dir ?? '.';
+      const network = options.network;
+      if (network && network !== 'testnet' && network !== 'mainnet') {
+        throw new Error(`--network must be "testnet" or "mainnet", not "${network}".`);
+      }
+      const { runVerify, verifyExitCode, verifyJson, verifyArtifact } = await import('../verify');
+      const { canonicalJson, toArtifact, checkArtifactPath } = await import('../check');
+      const result = await runVerify(directory, { network, history: options.history });
+
+      if (options.write) {
+        const net = result.network ?? 'testnet';
+        const verifyFile = typeof options.write === 'string' ? options.write : path.join(directory, 'apix', `verify.${net}.json`);
+        fs.mkdirSync(path.dirname(verifyFile), { recursive: true });
+        fs.writeFileSync(verifyFile, canonicalJson(verifyArtifact(result)));
+        // Keep writing apix/check.<network>.json too, so the session brief keeps reading it
+        if (result.check.ran && !('error' in result.check) && result.check.outcome.kind === 'checked') {
+          const checkFile = checkArtifactPath(directory, result.check.outcome.result.network);
+          fs.mkdirSync(path.dirname(checkFile), { recursive: true });
+          fs.writeFileSync(checkFile, canonicalJson(toArtifact(result.check.outcome.result)));
+        }
+        if (!options.json) console.log(chalk.gray(`Wrote ${verifyFile}`));
+      }
+
+      if (options.json) {
+        process.stdout.write(JSON.stringify(verifyJson(result), null, 2) + '\n');
+      } else {
+        const { formatVerify } = await import('../verify/report');
+        console.log(formatVerify(result));
+      }
+      process.exit(verifyExitCode(result, options.strict));
+    } catch (error) {
+      console.error(chalk.red(`❌ ${maskSecrets(error instanceof Error ? error.message : String(error))}`));
+      process.exit(2);
+    }
+  });
+
+program
   .command('check')
   .description('Compare the production map (apix.yaml) with the chain and report where they disagree (read-only)')
   .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
