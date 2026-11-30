@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- `apix scan`: a real-looking value in a committed example env file (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.defaults`, `*.example`) is now a warning under its own rule, `secrets/value-in-example-env`, instead of the blocker `secrets/env-file-committed`, which still applies to real env files. A fresh Scaffold-HBAR app no longer gets a blocker for the template's default `ALCHEMY_API_KEY`.
+
 ## 2.3.0-beta.2 (2026-11-28)
 
 ### Fixed: chain commands crashed when installed from npm (missing protobufjs)

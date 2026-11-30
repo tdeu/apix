@@ -113,14 +113,39 @@ function keyInClientCode(file: ScannedFile): Finding[] {
   return findings;
 }
 
+const EXAMPLE_ENV_NAMES = new Set(['.env.example', '.env.sample', '.env.template', '.env.dist', '.env.defaults']);
+
+/** An env file meant to be copied, not used: .env.example, .env.local.example, .env.sample… */
+export function isExampleEnv(rel: string): boolean {
+  const name = rel.split(/[\\/]/).pop() ?? rel;
+  return EXAMPLE_ENV_NAMES.has(name) || name.endsWith('.example');
+}
+
 function committedEnvFile(file: ScannedFile, facts: ProjectFacts): Finding[] {
   if (!file.isEnv || !facts.gitTracked?.has(file.rel)) return [];
+  const example = isExampleEnv(file.rel);
   const findings: Finding[] = [];
   file.lines.forEach((line, index) => {
     const match = ENV_SECRET_LINE.exec(line);
     if (!match) return;
     const value = match[2].replace(/\s+#.*$/, '').trim();
     if (looksLikePlaceholder(value)) return;
+    if (example) {
+      // A template default, not a leak, but whatever sits here gets copied into real deployments
+      findings.push({
+        rule: 'secrets/value-in-example-env',
+        area: 'secrets',
+        severity: 'warning',
+        source: 'deterministic',
+        title: 'Real-looking value in an example env file',
+        message: `${file.rel} is an example env file, but ${match[1]} holds a real-looking value. Values in example files get copied into real deployments.`,
+        fix: `Replace the value with a placeholder (for example your_${match[1].toLowerCase()}_here). If it was a real key, rotate it.`,
+        file: file.rel,
+        line: index + 1,
+        evidence: `${match[1]}=${maskValue(value)}`,
+      });
+      return;
+    }
     findings.push({
       rule: 'secrets/env-file-committed',
       area: 'secrets',
