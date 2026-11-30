@@ -109,3 +109,34 @@ export interface ChainAdapter {
 }
 
 export const NONE_KEY: NormalisedKey = { kind: 'none', publicKeys: [], contractIds: [] };
+
+/** A lookup that resolves to one entity id, or to none ("not found" is data) */
+export interface Resolved {
+  read: ReadStatus;
+  /** The entity id, when read is ok */
+  id?: string;
+}
+
+/** The accounts whose key is exactly one public key */
+export interface AccountsForKey {
+  read: ReadStatus;
+  /** Matching account ids (deleted accounts excluded), when read is ok */
+  accountIds: string[];
+  /** More accounts exist than were listed: treat as "several" */
+  more: boolean;
+}
+
+/**
+ * Discovery reads used to draft a production map (`apix map draft`): turn the
+ * identifiers an app's repository holds (EVM addresses, public keys) into the
+ * chain's own ids. Separate from ChainAdapter, which check and the watcher use.
+ */
+export interface ChainDiscovery {
+  readonly network: NetworkName;
+  /** A contract id (0.0.N) or EVM address (0x…) to the contract's id */
+  resolveContract(idOrAddress: string): Promise<Resolved>;
+  /** The accounts whose key is this single public key (lowercase hex) */
+  accountsForPublicKey(publicKey: string): Promise<AccountsForKey>;
+  /** An EVM address (0x…) to the account that has it */
+  accountForEvmAddress(address: string): Promise<Resolved>;
+}

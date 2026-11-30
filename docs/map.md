@@ -61,6 +61,57 @@ alerts:
 A real, runnable example (the accounts and token APIX created on testnet) is in
 [examples/proof-app.apix.yaml](examples/proof-app.apix.yaml).
 
+## Start from a draft
+
+For an app that already exists, `apix map draft` writes a first map instead of
+you looking up every key on HashScan:
+
+```bash
+apix map draft --network testnet
+```
+
+1. **Finds the entities in the repository** (no network): `NAME=0.0.N` lines in
+   env files, classified by the name (`TOKEN` → token, `CONTRACT` → contract,
+   `ACCOUNT`, `OPERATOR`, `TREASURY`, `PAYER` → account, `TOPIC` → topic),
+   `"0.0.N"` strings assigned to names like `tokenId` in the code (tests and
+   comments ignored), and Scaffold-HBAR's
+   `packages/nextjs/contracts/deployedContracts.ts` (chain 296 = testnet, 295 =
+   mainnet). The network comes from the name, else `HEDERA_NETWORK` in the same
+   env file, else testnet with a `# review` comment. Variables named like keys or
+   secrets are never read.
+2. **Reads the chain** through the public mirror node: each token's keys and
+   decided values, each contract's admin key and EIP-1967 proxy admin, and the
+   account behind each public key. A failed read stops the draft (exit 2) and
+   names what could not be read: nothing is written from a guess.
+3. **Writes `apix.draft.yaml`**, never `apix.yaml`:
+
+| On-chain | In the draft |
+|---|---|
+| no key | `none` |
+| one key, held by exactly one account | a holder for that account |
+| one key, no account or several | left out, with a `# review` comment |
+| m-of-n key, every key matched | a multisig holder (`threshold`, `members`) |
+| m-of-n key with unmatched keys | left out, with a comment naming m, n and the keys (first 6 characters) |
+| the contract itself | `admin_key: none`, `# controlled by the contract itself` |
+| another contract | left out, with a comment naming it |
+| EIP-1967 proxy whose admin is an account | `upgrade: { by: … }`, `# review: add timelock if the upgrade has one` |
+| not a proxy | `upgrade: none` |
+
+A token role left out is not checked until you add it. A contract's
+`admin_key` and `upgrade` cannot be left out (the map reads a missing one as
+`none`), so a contract whose admin or proxy admin cannot be established is kept
+out of the draft and listed at the top for you to add by hand.
+
+Holders are named `account-0-0-1234` and marked `# review: rename`; an account
+found under a name like `OPERATOR` or `ACCOUNT_ID` is a `service`, any other a
+`person` (`# review: confirm kind`). Topics, unclassified ids and accounts that
+hold nothing are listed at the top of the file and in the summary.
+
+The draft describes the chain as it is; it does not say the setup is right.
+Review every comment, rename it to `apix.yaml`, run `apix map validate` and
+`apix check`, and commit it in a pull request: the review is what turns it into
+the reference.
+
 ## Fields
 
 ### `apix`, `project`, `networks`
