@@ -771,6 +771,51 @@ mapCommand
   });
 
 mapCommand
+  .command('draft')
+  .description('Write a first apix.draft.yaml from the repository and the chain, for the team to review (public mirror reads, no keys)')
+  .option('-d, --directory <path>', 'Project directory', '.')
+  .option('--network <network>', 'Network to read (testnet or mainnet); repeat for both. Default: every network found', (value: string, previous: string[] = []) => [...previous, value])
+  .option('--out <file>', 'Output file, relative to the directory', 'apix.draft.yaml')
+  .option('--json', 'Print the draft and the report as JSON')
+  .option('--force', 'Overwrite an existing draft')
+  .addHelpText('after', '\nNever touches apix.yaml. Every value it could not establish is left out with a "# review" comment.\nExit codes: 0 = draft written; 2 = could not run (nothing found, a read failed, or the draft already exists).')
+  .action(async (options) => {
+    try {
+      const networks: string[] | undefined = options.network;
+      for (const n of networks ?? []) {
+        if (n !== 'testnet' && n !== 'mainnet') throw new Error(`--network must be testnet or mainnet, not "${n}"`);
+      }
+      const { draftMap, formatDraftReport } = await import('../map/draft');
+      const { HederaAdapter } = await import('../adapters/hedera');
+      const { HederaDiscovery } = await import('../adapters/hedera/discover');
+      const { report, yaml } = await draftMap(options.directory, {
+        networks: networks as Array<'testnet' | 'mainnet'> | undefined,
+        out: options.out,
+        force: Boolean(options.force),
+        readersFor: (network) => {
+          const adapter = new HederaAdapter({ network });
+          return { adapter, discovery: new HederaDiscovery(adapter.client) };
+        },
+      });
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ ...report, draft: yaml }, null, 2) + '\n');
+      } else {
+        const path = require('path');
+        console.log(formatDraftReport(report, path.resolve(options.directory)));
+      }
+      process.exit(0);
+    } catch (error: any) {
+      const message = maskSecrets(String(error?.message ?? error));
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'map draft', error: message }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ map draft failed: ${message}`));
+      }
+      process.exit(2);
+    }
+  });
+
+mapCommand
   .command('schema')
   .description('Print the production map JSON Schema (also committed as apix.schema.json for editor autocomplete)')
   .action(async () => {
