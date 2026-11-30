@@ -10,6 +10,7 @@ import { DER_PRIVATE_PREFIXES } from '../rules/secrets';
 
 // Fake keys are assembled at runtime so no key-shaped string sits in this file
 const FAKE_ED25519 = DER_PRIVATE_PREFIXES.ED25519 + 'ab'.repeat(32);
+const FAKE_ECDSA = DER_PRIVATE_PREFIXES.ECDSA + 'ef'.repeat(32);
 const FAKE_RAW = '0x' + 'cd'.repeat(32);
 
 function project(files: Record<string, string>): string {
@@ -140,6 +141,25 @@ describe('apix scan: secrets', () => {
     it('still flags a browser-exposed secret name in an example file as a blocker', () => {
       const found = committed({ '.env.example': 'NEXT_PUBLIC_HEDERA_PRIVATE_KEY=your_key_here\n' });
       expect(found.map(f => [f.rule, f.severity])).toEqual([['secrets/secret-in-public-env', 'blocker']]);
+    });
+
+    // A real-looking API key in an example file is a warning (above), but a private
+    // key is a leak wherever it is committed — this is how our own OpenAI key leaked.
+    it.each([
+      ['a DER ED25519 key', `HEDERA_PRIVATE_KEY=${FAKE_ED25519}`],
+      ['a DER ECDSA key', `HEDERA_PRIVATE_KEY=${FAKE_ECDSA}`],
+      ['a raw 0x hex key', `OPERATOR_KEY=${FAKE_RAW}`],
+    ])('keeps %s in .env.example a blocker, not a warning', (_label, line) => {
+      const found = committed({ '.env.example': `${line}\n` });
+      // The example-file line is a blocker, not the value-in-example-env warning.
+      // (A committed DER key also, correctly, trips secrets/key-in-git-history.)
+      const env = found.filter(f => f.rule.startsWith('secrets/') && f.file === '.env.example');
+      expect(env.map(f => [f.rule, f.severity])).toEqual([['secrets/env-file-committed', 'blocker']]);
+      expect(env[0].message).toContain('real private key');
+      expect(found.some(f => f.rule === 'secrets/value-in-example-env')).toBe(false);
+      expect(JSON.stringify(found)).not.toContain('ab'.repeat(32));
+      expect(JSON.stringify(found)).not.toContain('ef'.repeat(32));
+      expect(JSON.stringify(found)).not.toContain('cd'.repeat(32));
     });
   });
 

@@ -130,7 +130,11 @@ function committedEnvFile(file: ScannedFile, facts: ProjectFacts): Finding[] {
     if (!match) return;
     const value = match[2].replace(/\s+#.*$/, '').trim();
     if (looksLikePlaceholder(value)) return;
-    if (example) {
+    // A private key is a leak wherever it is committed, example file or not: a DER
+    // Hedera key, or a raw 32-byte hex value (with or without 0x), quotes stripped.
+    const bare = value.replace(/^["'`]|["'`]$/g, '').trim();
+    const isPrivateKey = DER_PRIVATE_KEY.test(bare) || /^(?:0x)?[0-9a-fA-F]{64}$/.test(bare);
+    if (example && !isPrivateKey) {
       // A template default, not a leak, but whatever sits here gets copied into real deployments
       findings.push({
         rule: 'secrets/value-in-example-env',
@@ -152,8 +156,12 @@ function committedEnvFile(file: ScannedFile, facts: ProjectFacts): Finding[] {
       severity: 'blocker',
       source: 'deterministic',
       title: 'Secret committed in an env file',
-      message: `${file.rel} is tracked by git and sets ${match[1]} to a real-looking value.`,
-      fix: `Rotate ${match[1]}, replace the value with a placeholder, and add the file to .gitignore (keep only a .env.example with placeholders).`,
+      message: example
+        ? `${file.rel} is an example env file tracked by git, but ${match[1]} is a real private key, not a placeholder. A committed key is leaked even in an example file.`
+        : `${file.rel} is tracked by git and sets ${match[1]} to a real-looking value.`,
+      fix: example
+        ? `Rotate ${match[1]} now (a committed key must be treated as leaked), and replace the value with a placeholder (for example your_${match[1].toLowerCase()}_here).`
+        : `Rotate ${match[1]}, replace the value with a placeholder, and add the file to .gitignore (keep only a .env.example with placeholders).`,
       file: file.rel,
       line: index + 1,
       evidence: `${match[1]}=${maskValue(value)}`,
