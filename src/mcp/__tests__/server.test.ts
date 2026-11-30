@@ -14,6 +14,8 @@ import { createApixMcpServer, resolveInRoot, OutsideRootError } from '../server'
 import { HederaAdapter } from '../../adapters/hedera';
 import { FetchLike, FetchResponse } from '../../adapters/hedera/mirror';
 import { runCheck, checkJson } from '../../check';
+import { runVerify, verifyJson } from '../../verify';
+import { buildBrief } from '../../agent-rules/brief';
 import { jsonSchema } from '../../map';
 import { DER_PRIVATE_PREFIXES } from '../../scan/rules/secrets';
 
@@ -77,6 +79,9 @@ tokens:
     id: { testnet: 0.0.10783823 }
     keys: { admin: svc, supply: none }
 `);
+  // A directory with no map, so apix_verify there skips the chain step (no network to read)
+  fs.mkdirSync(path.join(root, 'blank'));
+
   fs.mkdirSync(outside);
   fs.writeFileSync(path.join(outside, 'apix.yaml'), 'apix: 1\n');
   fs.symlinkSync(outside, path.join(root, 'escape'));
@@ -106,9 +111,9 @@ const jsonOf = (r: Call) => JSON.parse(r.content[1].text);
 // --- tools ---
 
 describe('APIX MCP server', () => {
-  it('lists the five read-only tools, each telling the agent when to call it', async () => {
+  it('lists the seven read-only tools, each telling the agent when to call it', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).sort()).toEqual(['apix_check', 'apix_map', 'apix_map_schema', 'apix_map_validate', 'apix_scan']);
+    expect(tools.map(t => t.name).sort()).toEqual(['apix_brief', 'apix_check', 'apix_map', 'apix_map_schema', 'apix_map_validate', 'apix_scan', 'apix_verify']);
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint).toBe(true);
       expect(tool.annotations?.destructiveHint).toBe(false);
@@ -167,6 +172,31 @@ describe('APIX MCP server', () => {
     await down.close();
   });
 
+  it('apix_verify gives one verdict and the same JSON as runVerify (scan + map + chain)', async () => {
+    const result = await call('apix_verify', { directory: 'chain', network: 'testnet' });
+    expect(result.isError).toBeFalsy();
+    // The chain fixture has a supply key where the map says "none": a real blocker
+    expect(verdictOf(result)).toMatch(/^apix verify \(testnet\): Not verified: \d+ blockers? \(\d+ code, \d+ map, \d+ chain\)/);
+    const expected = verifyJson(await runVerify(fs.realpathSync(path.join(root, 'chain')), { network: 'testnet', adapter: fixtureAdapter() }));
+    expect(jsonOf(result)).toEqual(JSON.parse(JSON.stringify(expected)));
+  }, 60000);
+
+  it('apix_verify without a network skips the chain step rather than failing it', async () => {
+    const result = await call('apix_verify', { directory: 'blank' });
+    expect(result.isError).toBeFalsy();
+    expect(jsonOf(result).steps.check).toHaveProperty('skipped');
+    expect(jsonOf(result).network).toBeNull();
+  }, 60000);
+
+  it('apix_brief returns the recorded decisions, same JSON as `apix brief --json`', async () => {
+    const result = await call('apix_brief', { directory: 'chain' });
+    expect(result.isError).toBeFalsy();
+    const brief = buildBrief(fs.realpathSync(path.join(root, 'chain')));
+    expect(jsonOf(result)).toEqual({ brief: brief ?? '' });
+    // The brief names the token the map declares
+    expect(verdictOf(result)).toContain('APIXP');
+  });
+
   it('refuses a network other than testnet or mainnet', async () => {
     const result = await call('apix_check', { network: 'previewnet' });
     expect(result.isError).toBe(true);
@@ -182,7 +212,7 @@ describe('root boundary', () => {
     ['chain/../../outside', /outside the project root/],
     ['escape', /outside the project root/], // a symlink pointing out
   ])('refuses %s', async (directory, message) => {
-    for (const tool of ['apix_scan', 'apix_map_validate', 'apix_map']) {
+    for (const tool of ['apix_scan', 'apix_map_validate', 'apix_map', 'apix_verify', 'apix_brief']) {
       const result = await call(tool, { directory });
       expect(result.isError).toBe(true);
       expect(verdictOf(result)).toMatch(message);
@@ -215,6 +245,8 @@ describe('secrets', () => {
       await call('apix_map_validate'),
       await call('apix_map'),
       await call('apix_check', { directory: 'chain', network: 'testnet' }),
+      await call('apix_verify', { directory: 'chain', network: 'testnet' }),
+      await call('apix_brief'),
     ].map(r => r.content.map(c => c.text).join('\n'));
     for (const text of outputs) {
       for (const key of plantedKeys) expect(text).not.toContain(key);

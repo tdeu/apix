@@ -17,9 +17,13 @@ mirror-node reads of `apix_check`.
 | `apix_map_schema` | none | The JSON Schema of `apix.yaml`, so the agent writes a valid map |
 | `apix_map` | `directory` (optional) | The parsed `apix.yaml` (holders, tokens, contracts), or "no map" |
 | `apix_check` | `directory` (optional), `network` (`testnet` or `mainnet`) | Where the ledger disagrees with the map, as `apix check --json` |
+| `apix_verify` | `directory` (optional), `network` (`testnet` or `mainnet`, optional) | One "is this safe?" verdict over scan + map + check, as `apix verify --json`. Omit `network` for the map's first (the chain step is then skipped, not failed). |
+| `apix_brief` | `directory` (optional) | The recorded decisions and caveats from `apix.yaml` (project, tokens, keys, caveats, last check), as `apix brief --json` |
 
 Every result starts with a one-line verdict (for example `apix scan: 4
-blockers, 4 warnings: …`), followed by the JSON.
+blockers, 4 warnings: …`, or `apix verify (testnet): Not verified: 2 blockers
+(1 code, 0 map, 1 chain)`), followed by the JSON. `apix_brief` leads with the
+brief text itself.
 
 All tools are read-only: they never write files, send transactions or read
 private keys, and secrets in their output are cut to 6 characters. They only
@@ -109,9 +113,10 @@ If your client cannot start `npx` on Windows, run it through `cmd`:
 ## Try it
 
 In the agent, ask: **"Check this project with APIX."** It should call
-`apix_scan` and report the blockers. To try it on a project with planted
-problems, run `npm run demo:scan` in the APIX repository and start your agent
-in the folder it prints.
+`apix_scan` and report the blockers. Ask **"Is this safe to ship?"** and it
+should call `apix_verify` for one verdict over code, map and chain. To try it
+on a project with planted problems, run `npm run demo:scan` in the APIX
+repository and start your agent in the folder it prints.
 
 ## Troubleshooting
 

@@ -215,6 +215,56 @@ export function createApixMcpServer(options: ApixMcpOptions): McpServer {
     }),
   );
 
+  server.registerTool(
+    'apix_verify',
+    {
+      title: 'APIX verify',
+      description:
+        'Answer "is this safe to ship?" with one verdict: run scan (repo), map validate, then check (public mirror-node reads), and report every blocker and warning grouped into code, map and chain. ' +
+        'Call before finishing a task that touched Hedera code, keys, roles or the map, and before a mainnet launch. Read-only; no keys, no transactions. A step that cannot read is a blocker, never a pass.',
+      inputSchema: {
+        directory: directoryArg,
+        network: z
+          .enum(['testnet', 'mainnet'])
+          .optional()
+          .describe("Network the chain step reads: testnet or mainnet. Omit it for the map's first network; with no network the chain step is skipped, not failed."),
+      },
+      annotations: { ...READ_ONLY, openWorldHint: true },
+    },
+    async ({ directory, network }) => guarded(async () => {
+      const dir = resolveInRoot(root, directory);
+      const { runVerify, verifyJson } = await import('../verify');
+      const adapter = network ? options.adapterFor?.(network) : undefined;
+      const res = await runVerify(dir, { network, adapter });
+      const v = res.verdict;
+      const where = res.network ? ` (${res.network})` : '';
+      const warn = v.warnings ? `, ${plural(v.warnings, 'warning')}` : '';
+      const line = v.verified
+        ? `apix verify${where}: Verified: no blockers${warn}.`
+        : `apix verify${where}: Not verified: ${plural(v.blockers.total, 'blocker')} (${v.blockers.code} code, ${v.blockers.map} map, ${v.blockers.chain} chain)${warn}. Blockers must be fixed before mainnet.`;
+      return result(line, verifyJson(res));
+    }),
+  );
+
+  server.registerTool(
+    'apix_brief',
+    {
+      title: 'APIX brief',
+      description:
+        'Return the recorded decisions and caveats: what apix.yaml declares — project, networks, each token\'s symbol/decimals/supply/treasury/keys/ids, the caveats, contracts and holders, and the last check counts. ' +
+        'Call at the start of a task, before writing code that creates tokens or sets keys, so you build on what the team already decided. Read-only; public structure only, never a key.',
+      inputSchema: { directory: directoryArg },
+      annotations: { ...READ_ONLY, openWorldHint: false },
+    },
+    async ({ directory }) => guarded(async () => {
+      const dir = resolveInRoot(root, directory);
+      const { buildBrief } = await import('../agent-rules/brief');
+      const brief = buildBrief(dir);
+      const line = brief ?? 'apix brief: no brief available (apix.yaml could not be read).';
+      return result(line, { brief: brief ?? '' });
+    }),
+  );
+
   return server;
 }
 
