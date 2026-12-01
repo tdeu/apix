@@ -51,6 +51,32 @@ export function defaultTargets(root: string): RulesTarget[] {
   return targets;
 }
 
+export const HEDERA_DOCS_TIP =
+  "Tip: give your agent Hedera's docs: claude mcp add --transport http --scope user hedera-docs https://docs.hedera.com/mcp (Cursor/Codex: docs/mcp.md)";
+
+/**
+ * Read-only, best-effort: is a `hedera-docs` MCP server configured in a project
+ * config file we can see (.mcp.json for Claude Code, .cursor/mcp.json for Cursor)?
+ * User-scope configs live outside the project and are invisible here; that is fine,
+ * the tip is harmless. A missing or unparseable file just counts as "not found".
+ */
+export function hederaDocsConfigured(root: string): boolean {
+  for (const rel of ['.mcp.json', '.cursor/mcp.json']) {
+    try {
+      const servers = JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'))?.mcpServers;
+      if (servers && typeof servers === 'object' && 'hedera-docs' in servers) return true;
+    } catch {
+      // missing or unreadable: can't confirm it here, keep looking
+    }
+  }
+  return false;
+}
+
+/** The tip to print after writing rules, or null when hedera-docs is already configured. */
+export function hederaDocsTip(root: string): string | null {
+  return hederaDocsConfigured(root) ? null : HEDERA_DOCS_TIP;
+}
+
 export function writeRules(root: string, targets: RulesTarget[] = defaultTargets(root), dryRun = false): RulesFileChange[] {
   const changes: RulesFileChange[] = [];
   for (const target of targets) {

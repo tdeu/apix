@@ -708,7 +708,7 @@ program
       const path = require('path');
       const fs = require('fs');
       const root = path.resolve(options.directory);
-      const { writeRules } = await import('../agent-rules/rules-file');
+      const { writeRules, hederaDocsTip } = await import('../agent-rules/rules-file');
       const { installClaudeHooks, removeClaudeHooks, SETTINGS_PATH } = await import('../agent-rules/hooks');
       const { CHECKLIST } = await import('../agent-rules/checklist');
       if (options.print) {
@@ -729,6 +729,8 @@ program
       if (wantsHooks) show(installClaudeHooks(root, options.dryRun), `${SETTINGS_PATH} (hooks)`);
       console.log(chalk.gray('\nYour own content in these files is untouched; APIX only manages its marked section and its own hooks.'));
       if (!wantsHooks && !options.skipHooks) console.log(chalk.gray('No .claude/ folder: Claude Code hooks not installed (add --hooks to install them).'));
+      const tip = hederaDocsTip(root);
+      if (tip) console.log(chalk.gray(`\n${tip}`));
       process.exit(0);
     } catch (error: any) {
       console.error(chalk.red(`❌ Writing rules failed: ${maskSecrets(String(error?.message ?? error))}`));

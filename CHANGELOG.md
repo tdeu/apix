@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- The agent rules (`apix rules`) now tell coding agents to look up Hedera
+  behaviour (fees, keys, HTS, accounts, EVM differences) in Hedera's own docs
+  before writing code — the `hedera-docs` MCP server (`search_hedera`) if it is
+  configured, otherwise `docs.hedera.com` — rather than relying on Ethereum
+  habits or memory (`RULES_VERSION` bumped to 4). After writing the rules,
+  `apix rules` prints a one-line tip on how to add the `hedera-docs` MCP server
+  when it is not already configured in the project's `.mcp.json` or
+  `.cursor/mcp.json`. Detection is read-only and best effort; APIX never writes
+  or modifies an MCP config file. A new "Hedera's docs MCP" section in
+  [docs/mcp.md](docs/mcp.md) has the setup for Claude Code, Cursor and Codex
+  (APIX-76).
+
 ## 2.3.0-beta.3 (2026-12-01)
 
 ### Added

@@ -4,7 +4,7 @@
 // file (AGENTS.md / CLAUDE.md / Cursor rules). Written for agents: short,
 // imperative, and specific enough to change what they generate.
 
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 // HBAR unit guidance below follows Hedera's EVM decimals reference:
 // https://docs.hedera.com/evm/differences/hbar-decimals
@@ -43,6 +43,9 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
   code comment next to the code, the PR description or apix.yaml \`caveats:\`, never only in chat.
 
 ### Hedera specifics
+- For any Hedera behaviour you are not sure of (fees, keys, HTS, accounts, EVM differences),
+  look it up in Hedera's docs before writing code: the hedera-docs MCP (search_hedera) if it
+  is configured, otherwise docs.hedera.com. Don't rely on Ethereum habits or memory.
 - Inside Solidity on Hedera, \`msg.value\`, \`address.balance\` and \`call{value: ...}\` are in
   tinybars (8 decimals): 1 HBAR = 1e8. \`1 ether\` is 1e18 tinybars, which is 10^10 HBAR.
   Price in tinybars (\`25 * 1e8\` for 25 HBAR), never \`25 ether\`. The JSON-RPC relay takes

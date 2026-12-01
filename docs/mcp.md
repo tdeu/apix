@@ -149,3 +149,20 @@ repository and start your agent in the folder it prints.
   reached. A failed read is reported as a blocker, never as a pass; try again,
   or set `APIX_MIRROR_URL_TESTNET` / `APIX_MIRROR_URL_MAINNET` to another
   mirror.
+
+## Hedera's docs MCP
+
+Hedera runs its own **Hedera Docs MCP Server** (`hedera-docs`), a remote
+Streamable HTTP server at `https://docs.hedera.com/mcp` with no API key. Its
+tools (`search_hedera`, `query_docs_filesystem_hedera`, `submit_feedback`) let
+an agent look up Hedera behaviour — fees, keys, HTS, accounts, EVM differences
+— straight from the official docs instead of guessing from Ethereum habits.
+It is complementary to APIX: **APIX checks your project; hedera-docs answers
+questions about Hedera.** Add it alongside the APIX MCP server.
+
+- **Claude Code:** `claude mcp add --transport http --scope user hedera-docs https://docs.hedera.com/mcp`
+- **Cursor** (`~/.cursor/mcp.json` or `.cursor/mcp.json`):
+  ```json
+  { "mcpServers": { "hedera-docs": { "url": "https://docs.hedera.com/mcp" } } }
+  ```
+- **Codex:** `codex mcp add hedera-docs --url https://docs.hedera.com/mcp`
