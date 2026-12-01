@@ -32,7 +32,7 @@ const GENERATED_DEPENDENCY_VERSIONS: Record<string, string> = {
  * The supported/tested stack installs with npm, so we write `overrides` only.
  */
 export const GENERATED_PACKAGE_OVERRIDES: Record<string, string | Record<string, string>> = {
-  ethers: { ws: '8.21.3' },
+  ethers: { ws: '8.23.1' },
 };
 
 export function generatedDependencyVersion(name: string): string {
