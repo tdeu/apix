@@ -17,8 +17,20 @@
   server doesn't use (the production install would grow from 162 to 253
   packages). Install it next to APIX (`npm install --save-dev
   @modelcontextprotocol/sdk`) or run
-  `npx -y -p apix-hedera -p @modelcontextprotocol/sdk apix mcp`. Without it,
+  `npx -y -p apix-hedera@next -p @modelcontextprotocol/sdk@1 apix mcp`. Without it,
   `apix mcp` stops with those two commands instead of starting.
+
+### Security
+
+- `ws` override moved from 8.21.3 to **8.23.1** (GHSA-37g9-w4hg-h9qr, high:
+  memory exhaustion through unbounded automatic pong responses, `>=8.0.0
+  <8.23.0`), for APIX's own install (under `ethers`, and the copy `openai`
+  uses) and for generated apps (`GENERATED_PACKAGE_OVERRIDES`).
+- `cross-spawn` updated to 7.1.2 in the lockfile (GHSA-ghv9-86vm-4v8m,
+  critical: command injection on Windows when spawning batch files, `>=7.0.0
+  <7.1.0`). It reached the release tree through the MCP SDK.
+- `npm run audit:prod` is back to no high or critical advisory, so CI is green
+  again.
 
 ### Changed
 
