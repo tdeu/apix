@@ -40,26 +40,29 @@ the stdio server doesn't use: users who never run `apix mcp` don't pay for it.
 Either install both in the project:
 
 ```bash
-npm install --save-dev apix-hedera @modelcontextprotocol/sdk
+npm install --save-dev apix-hedera@next @modelcontextprotocol/sdk@1
 ```
 
 or let `npx` fetch both each time, as the examples below do:
-`npx -y -p apix-hedera -p @modelcontextprotocol/sdk apix mcp`. With `-p`, `npx`
+`npx -y -p apix-hedera@next -p @modelcontextprotocol/sdk@1 apix mcp`. With `-p`, `npx`
 runs the `apix` command of the packages you name. Without `-p`, use
 `npx apix-hedera`, never `npx apix`: an unrelated npm package uses that name.
 
 If the SDK is missing, `apix mcp` stops with the two commands above instead of
 starting.
 
-> `apix mcp` is new in 2.3.0. With an older version installed, `npx` runs that
-> one and the command is missing: update APIX first.
+> `apix mcp` is new in 2.3.0, still a beta under the `next` tag: that is why the
+> examples say `apix-hedera@next` (plain `apix-hedera` installs 2.2.1, which has no
+> `apix mcp`). `@modelcontextprotocol/sdk@1` keeps the SDK on its current major
+> version, so a future 2.x can't break your config. With an older APIX installed in
+> the project, `npx` runs that one and the command is missing: update APIX first.
 
 ### Claude Code
 
 From the project folder:
 
 ```bash
-claude mcp add --transport stdio apix-hedera -- npx -y -p apix-hedera -p @modelcontextprotocol/sdk apix mcp
+claude mcp add --transport stdio apix-hedera -- npx -y -p apix-hedera@next -p @modelcontextprotocol/sdk@1 apix mcp
 ```
 
 This is for you only, in this project. To share it with your team, add
@@ -71,7 +74,7 @@ root, which you commit:
   "mcpServers": {
     "apix-hedera": {
       "command": "npx",
-      "args": ["-y", "-p", "apix-hedera", "-p", "@modelcontextprotocol/sdk", "apix", "mcp"]
+      "args": ["-y", "-p", "apix-hedera@next", "-p", "@modelcontextprotocol/sdk@1", "apix", "mcp"]
     }
   }
 }
@@ -89,7 +92,7 @@ Codex CLI, the IDE extension and the desktop app share this configuration.
 ```toml
 [mcp_servers.apix-hedera]
 command = "npx"
-args = ["-y", "-p", "apix-hedera", "-p", "@modelcontextprotocol/sdk", "apix", "mcp"]
+args = ["-y", "-p", "apix-hedera@next", "-p", "@modelcontextprotocol/sdk@1", "apix", "mcp"]
 cwd = "/path/to/your/project"
 ```
 
@@ -107,7 +110,7 @@ project):
   "mcpServers": {
     "apix-hedera": {
       "command": "npx",
-      "args": ["-y", "-p", "apix-hedera", "-p", "@modelcontextprotocol/sdk", "apix", "mcp", "--root", "${workspaceFolder}"]
+      "args": ["-y", "-p", "apix-hedera@next", "-p", "@modelcontextprotocol/sdk@1", "apix", "mcp", "--root", "${workspaceFolder}"]
     }
   }
 }
@@ -121,8 +124,8 @@ pick **MCP Logs**.
 ### Windows
 
 If your client cannot start `npx` on Windows, run it through `cmd`:
-`"command": "cmd"`, `"args": ["/c", "npx", "-y", "-p", "apix-hedera", "-p", "@modelcontextprotocol/sdk", "apix", "mcp"]`
-(with `claude mcp add`: `-- cmd /c npx -y -p apix-hedera -p @modelcontextprotocol/sdk apix mcp`).
+`"command": "cmd"`, `"args": ["/c", "npx", "-y", "-p", "apix-hedera@next", "-p", "@modelcontextprotocol/sdk@1", "apix", "mcp"]`
+(with `claude mcp add`: `-- cmd /c npx -y -p apix-hedera@next -p @modelcontextprotocol/sdk@1 apix mcp`).
 
 ## Try it
 
@@ -137,7 +140,7 @@ repository and start your agent in the folder it prints.
 - **"apix mcp needs the MCP SDK".** The SDK is not installed next to APIX:
   install it, or use the `npx -p` form above.
 - **The agent doesn't see the tools.** Run
-  `npx -y -p apix-hedera -p @modelcontextprotocol/sdk apix mcp --help`: it
+  `npx -y -p apix-hedera@next -p @modelcontextprotocol/sdk@1 apix mcp --help`: it
   should print the command's help. Then restart the agent; most read their MCP
   configuration only at startup.
 - **"outside the project root".** The agent asked for a folder outside the

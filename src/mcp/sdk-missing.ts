@@ -18,9 +18,9 @@ export function mcpSdkMissingMessage(): string {
   return [
     `apix mcp needs the MCP SDK (${MCP_SDK}), which is not installed with APIX by default.`,
     'Add it next to APIX in your project:',
-    `  npm install --save-dev ${MCP_SDK}`,
+    `  npm install --save-dev ${MCP_SDK}@1`,
     'or start the server with npx, which fetches both:',
-    `  npx -y -p apix-hedera -p ${MCP_SDK} apix mcp`,
+    `  npx -y -p apix-hedera@next -p ${MCP_SDK}@1 apix mcp`,
     'Setup for Claude Code, Codex and Cursor: docs/mcp.md.',
   ].join('\n');
 }
