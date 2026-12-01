@@ -31,7 +31,13 @@ describe('agent checklist content', () => {
     expect(CHECKLIST).toContain('caveats:');
   });
 
-  it('is published as rules version 3', () => {
-    expect(RULES_VERSION).toBe(3);
+  it('points agents to Hedera\'s docs MCP for Hedera facts (APIX-76)', () => {
+    expect(CHECKLIST).toContain('hedera-docs');
+    expect(CHECKLIST).toContain('search_hedera');
+    expect(CHECKLIST).toContain('docs.hedera.com');
+  });
+
+  it('is published as rules version 4', () => {
+    expect(RULES_VERSION).toBe(4);
   });
 });

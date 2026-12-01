@@ -191,7 +191,8 @@ Full reference: [docs/commands.md](docs/commands.md).
   `map schema`, the map itself, `check`, `verify` and `brief` as read-only
   tools while it builds, with the same results as the CLI. It needs the MCP
   SDK next to APIX (not in the default install). Setup for each agent:
-  [docs/mcp.md](docs/mcp.md).
+  [docs/mcp.md](docs/mcp.md). For Hedera facts themselves, pair it with
+  Hedera's own `hedera-docs` MCP server (same guide).
 - **In CI:** this repository is also a GitHub Action. In a workflow with
   `pull-requests: write`, add `uses: tdeu/apix@<commit>` after
   `actions/checkout` (with `fetch-depth: 0` to search all history): it runs
