@@ -188,8 +188,9 @@ Full reference: [docs/commands.md](docs/commands.md).
   reports whatever it could not read rather than counting it as a match.
 - **Inside coding agents:** `apix mcp` starts a local MCP server so Claude
   Code, Codex, Cursor or any MCP client can call `scan`, `map validate`,
-  `map schema`, the map itself and `check` as read-only tools while it
-  builds, with the same results as the CLI. Setup for each agent:
+  `map schema`, the map itself, `check`, `verify` and `brief` as read-only
+  tools while it builds, with the same results as the CLI. It needs the MCP
+  SDK next to APIX (not in the default install). Setup for each agent:
   [docs/mcp.md](docs/mcp.md).
 - **In CI:** this repository is also a GitHub Action. In a workflow with
   `pull-requests: write`, add `uses: tdeu/apix@<commit>` after

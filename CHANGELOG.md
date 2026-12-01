@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Added
+
+- `apix mcp` starts a local MCP server (stdio) so coding agents (Claude Code,
+  Codex, Cursor or any MCP client) can call APIX's checks as seven read-only
+  tools: `apix_scan`, `apix_map_validate`, `apix_map_schema`, `apix_map`,
+  `apix_check`, `apix_verify` and `apix_brief`. Each result is a one-line
+  verdict, then the same JSON as the matching command's `--json`. The tools
+  only read inside one folder (the start folder or `--root`), never write
+  files, send transactions or read private keys, and mask secrets to 6
+  characters. Setup: [docs/mcp.md](docs/mcp.md).
+- The MCP SDK (`@modelcontextprotocol/sdk`) is an **optional peer dependency**,
+  not part of the default install: it brings an HTTP server stack the stdio
+  server doesn't use (the production install would grow from 162 to 253
+  packages). Install it next to APIX (`npm install --save-dev
+  @modelcontextprotocol/sdk`) or run
+  `npx -y -p apix-hedera@next -p @modelcontextprotocol/sdk@1 apix mcp`. Without it,
+  `apix mcp` stops with those two commands instead of starting.
+
 ### Security
 
 - `ws` override moved from 8.21.3 to **8.23.1** (GHSA-37g9-w4hg-h9qr, high:
