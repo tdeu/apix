@@ -2,8 +2,18 @@
 
 ## Unreleased
 
+## 2.3.0-beta.3 (2026-12-01)
+
 ### Added
 
+- `apix map draft` writes a first production map (`apix.draft.yaml`) for an
+  existing project: it finds token and contract ids in the repository (env
+  files, `0.0.N` literals assigned to names like `tokenId`, Scaffold-HBAR's
+  `deployedContracts.ts`), reads who controls them through the public mirror
+  node, and marks everything that needs a decision with a `# review` comment.
+  It never touches `apix.yaml`, never reads a key-looking variable, and leaves
+  out what it cannot establish; a failed chain read stops the draft (exit 2)
+  and names the entity. Docs: [docs/map.md](docs/map.md) (APIX-39).
 - `apix mcp` starts a local MCP server (stdio) so coding agents (Claude Code,
   Codex, Cursor or any MCP client) can call APIX's checks as seven read-only
   tools: `apix_scan`, `apix_map_validate`, `apix_map_schema`, `apix_map`,
