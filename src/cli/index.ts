@@ -941,7 +941,7 @@ program
   .command('mcp')
   .description('Start a local MCP server (stdio) so coding agents can call APIX\'s checks as read-only tools')
   .option('--root <path>', 'The only folder the tools may read (default: the current folder)', '.')
-  .addHelpText('after', '\nTools: apix_scan, apix_map_validate, apix_map_schema, apix_map, apix_check. All read-only: no file writes, no transactions, no private keys.\nSetup for Claude Code, Codex and Cursor: see docs/mcp.md.')
+  .addHelpText('after', '\nTools: apix_scan, apix_map_validate, apix_map_schema, apix_map, apix_check, apix_verify, apix_brief. All read-only: no file writes, no transactions, no private keys.\nNeeds the MCP SDK next to APIX (npm install --save-dev @modelcontextprotocol/sdk); setup for Claude Code, Codex and Cursor: see docs/mcp.md.')
   .action(async (options) => {
     // stdout carries the MCP protocol: anything else printed there breaks the session
     console.log = console.info = console.warn = console.debug = (...args: unknown[]) => {
@@ -957,6 +957,11 @@ program
       const { startStdioServer } = await import('../mcp/server');
       await startStdioServer({ root, version: packageJson.version });
     } catch (error: any) {
+      const { isMcpSdkMissing, mcpSdkMissingMessage } = await import('../mcp/sdk-missing');
+      if (isMcpSdkMissing(error)) {
+        process.stderr.write(mcpSdkMissingMessage() + '\n');
+        process.exit(2);
+      }
       process.stderr.write(`APIX MCP server failed to start: ${maskSecrets(String(error?.message ?? error))}\n`);
       process.exit(2);
     }

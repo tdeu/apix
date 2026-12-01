@@ -5,7 +5,9 @@
 // bundled shrinkwrap. Here we pack, unpack, and run `npm ci` with the bundled
 // npm-shrinkwrap.json as the ROOT lockfile (which npm honours), then load the
 // Hedera SDK and drive the CLI. This is the check that would have caught the
-// 2.3.0-beta protobufjs crash. Run with `npm run release:check`.
+// 2.3.0-beta protobufjs crash. It also checks that the MCP SDK stays out of the
+// default install and that `apix mcp` works once it is added (APIX-86).
+// Run with `npm run release:check`.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -84,6 +86,38 @@ try {
     throw new Error('apix verify did not run the chain step to a verdict');
   }
   console.log('✔ apix verify ran: chain step reported unreadable (no module crash)');
+
+  // 7. The MCP SDK is an optional peer (APIX-86): not in the default install,
+  //    and `apix mcp` says how to add it instead of crashing on a missing module.
+  if (fs.existsSync(path.join(pkg, 'node_modules', '@modelcontextprotocol', 'sdk'))) {
+    throw new Error('@modelcontextprotocol/sdk is in the default install; it must stay an optional peer');
+  }
+  const noSdk = run('node', ['dist/cli/index.js', 'mcp'], { cwd: pkg, input: '' });
+  if (noSdk.status !== 2 || !/apix mcp needs the MCP SDK/.test(noSdk.stderr ?? '') || /Cannot find module/.test(noSdk.stderr ?? '')) {
+    console.error(noSdk.stdout ?? '');
+    console.error(noSdk.stderr ?? '');
+    throw new Error('apix mcp without the MCP SDK did not stop with the install message');
+  }
+  console.log('✔ default install has no MCP SDK; apix mcp explains how to add it');
+
+  // 8. With the SDK installed next to APIX, the server answers an MCP session.
+  const sdkRange = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).peerDependencies['@modelcontextprotocol/sdk'];
+  must('npm', ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', `@modelcontextprotocol/sdk@${sdkRange}`], { cwd: pkg });
+  const session = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'release-check', version: '1' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  ].map(message => JSON.stringify(message)).join('\n') + '\n';
+  const mcp = run('node', ['dist/cli/index.js', 'mcp', '--root', fixture], { cwd: pkg, input: session, timeout: 20000 });
+  const listed = (mcp.stdout ?? '').split('\n').filter(Boolean).map(line => { try { return JSON.parse(line); } catch { return {}; } }).find(message => message.id === 2);
+  const tools = (listed?.result?.tools ?? []).map(tool => tool.name).sort();
+  const expectedTools = ['apix_brief', 'apix_check', 'apix_map', 'apix_map_schema', 'apix_map_validate', 'apix_scan', 'apix_verify'];
+  if (JSON.stringify(tools) !== JSON.stringify(expectedTools)) {
+    console.error(mcp.stdout ?? '');
+    console.error(mcp.stderr ?? '');
+    throw new Error(`apix mcp with the SDK listed [${tools.join(', ')}], expected [${expectedTools.join(', ')}]`);
+  }
+  console.log(`✔ with the MCP SDK added, apix mcp serves ${tools.length} tools over stdio`);
 
   console.log('\nrelease:check passed');
 } finally {
