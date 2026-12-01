@@ -101,8 +101,15 @@ try {
   console.log('✔ default install has no MCP SDK; apix mcp explains how to add it');
 
   // 8. With the SDK installed next to APIX, the server answers an MCP session.
+  //    Install it with --save-dev: `npm install <optional-peer> --no-save` is a
+  //    no-op under npm 11 (the optional peer already reads as satisfied), which
+  //    left the SDK off disk and the session with zero tools. The temp project is
+  //    thrown away, so saving is harmless.
   const sdkRange = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).peerDependencies['@modelcontextprotocol/sdk'];
-  must('npm', ['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', `@modelcontextprotocol/sdk@${sdkRange}`], { cwd: pkg });
+  must('npm', ['install', '--save-dev', '--ignore-scripts', '--no-audit', '--no-fund', `@modelcontextprotocol/sdk@${sdkRange}`], { cwd: pkg });
+  if (!fs.existsSync(path.join(pkg, 'node_modules', '@modelcontextprotocol', 'sdk', 'package.json'))) {
+    throw new Error('MCP SDK install was a no-op: @modelcontextprotocol/sdk is not on disk after npm install (needs --save-dev under npm 11)');
+  }
   const session = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'release-check', version: '1' } } },
     { jsonrpc: '2.0', method: 'notifications/initialized' },
