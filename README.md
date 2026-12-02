@@ -38,7 +38,7 @@ scan, map validate and check and tells you if the code, the map and the chain
 agree, with no keys:
 
 ```bash
-npm install --save-dev apix-hedera@next
+npm install --save-dev apix-hedera
 npx apix verify --network testnet
 ```
 
@@ -50,10 +50,10 @@ adds its own `npm ci`. You need Node.js 20+, git, and a free Hedera
 testnet account from [portal.hedera.com](https://portal.hedera.com/faucet)
 (its account ID and DER-encoded private key).
 
-1. Install APIX (the 2.3 beta, under the `next` tag):
+1. Install APIX:
 
    ```bash
-   npm install -g apix-hedera@next
+   npm install -g apix-hedera
    ```
 
 2. Create a Next.js app and add HTS:
@@ -124,9 +124,6 @@ Full reference: [docs/commands.md](docs/commands.md).
 `apix debug-info`, `apix --help`, `apix --version`.
 
 **Production checks (new, no keys or network):**
-
-> `scan`, `rules`, `map` and `check` are in the 2.3.0 beta:
-> `npm install --save-dev apix-hedera@next`.
 
 - `apix scan` reads a repo and reports leaked keys (in code, in committed
   env files, in browser-exposed variables, in browser code, in git history)

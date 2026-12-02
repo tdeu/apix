@@ -19,6 +19,6 @@ describe('apix mcp without the MCP SDK (APIX-86)', () => {
   it('says how to install it, in the project or through npx', () => {
     const message = mcpSdkMissingMessage();
     expect(message).toContain(`npm install --save-dev ${MCP_SDK}`);
-    expect(message).toContain(`npx -y -p apix-hedera@next -p ${MCP_SDK}@1 apix mcp`);
+    expect(message).toContain(`npx -y -p apix-hedera -p ${MCP_SDK}@1 apix mcp`);
   });
 });

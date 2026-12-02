@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 (2026-12-02)
+
+2.3.0 is the first stable release of what the 2.3.0 betas shipped: `scan`, the
+production map (`map validate`, `map draft`, `map schema`), `check`, `verify`,
+`brief`, the agent rules and Claude Code hooks, the MCP server (with the MCP
+SDK as an optional peer dependency), SARIF output and `release:check`. Plain
+`npm install apix-hedera` now installs it — the commands are no longer behind
+the `next` tag.
 
 ### Added
 
