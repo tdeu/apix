@@ -69,7 +69,7 @@ describe('IntegrationGenerator', () => {
     expect(written.dependencies['@hiero-ledger/sdk']).not.toBe('latest');
   });
 
-  it('does not offer walletconnect as a provider in generated wallet code', async () => {
+  it('generates WalletConnect (DAppConnector) wallet code, not window.hashpack/bladeWallet injection', async () => {
     const context = projectContext(root);
     const plan = await new IntegrationPlanner().createIntegrationPlan('wallet', {}, context);
     const generator = new IntegrationGenerator();
@@ -78,7 +78,14 @@ describe('IntegrationGenerator', () => {
     await generator.generateIntegration(plan, context);
 
     const walletService = await fs.readFile(path.join(root, 'lib', 'hedera', 'wallet-service.ts'), 'utf8');
-    expect(walletService).toMatch(/export type WalletProvider = /);
-    expect(walletService).not.toMatch(/'walletconnect'/);
+    // Uses Hedera WalletConnect so the user signs their own transactions
+    expect(walletService).toMatch(/DAppConnector/);
+    expect(walletService).toMatch(/@hashgraph\/hedera-wallet-connect/);
+    expect(walletService).toMatch(/NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID/);
+    // Not the old browser-extension injection
+    expect(walletService).not.toMatch(/window\.(hashpack|bladeWallet)/);
+    // The dependency is declared for the generated app
+    const pkg = await fs.readJSON(path.join(root, 'package.json'));
+    expect(pkg.dependencies['@hashgraph/hedera-wallet-connect']).toBeDefined();
   });
 });

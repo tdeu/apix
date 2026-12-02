@@ -105,11 +105,12 @@ describe('overwrite protection', () => {
     await add('hts');
     const clientBefore = (await fs.stat(path.join(root, 'src/lib/hedera/client.ts'))).mtimeMs;
 
-    // wallet regenerates hooks/useWallet.ts; consensus regenerates lib/hedera/client.ts
+    // wallet regenerates hooks/useWallet.ts and lib/hedera/wallet-service.ts (both
+    // shared with hts); consensus regenerates lib/hedera/client.ts
     const wallet = await add('wallet');
     const consensus = await add('consensus');
 
-    expect(wallet.unchangedFiles).toEqual(['src/hooks/useWallet.ts']);
+    expect([...wallet.unchangedFiles].sort()).toEqual(['src/hooks/useWallet.ts', 'src/lib/hedera/wallet-service.ts']);
     expect(consensus.unchangedFiles).toEqual(['src/lib/hedera/client.ts']);
     expect(wallet.overwrittenFiles).toEqual([]);
     expect(consensus.overwrittenFiles).toEqual([]);

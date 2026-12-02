@@ -31,6 +31,10 @@ function nextContext(rootPath: string): ProjectContext {
 
 const CREDENTIALS = 'Set HEDERA_ACCOUNT_ID and HEDERA_PRIVATE_KEY in .env.local (server-side only, never NEXT_PUBLIC_). ' +
   'Get a free testnet account at https://portal.hedera.com/faucet';
+const ADMIN_TOKEN = 'Set ADMIN_API_TOKEN in .env.local (server-only, never NEXT_PUBLIC_) to a long random string. ' +
+  'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default).';
+const WALLETCONNECT = 'Set NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID (public, safe in the browser) from a free project at https://cloud.reown.com. ' +
+  'The wallet lets users sign their own transactions; the operator never signs for them.';
 
 describe('next steps', () => {
   let root: string;
@@ -59,9 +63,11 @@ describe('next steps', () => {
     await fs.remove(root);
   });
 
-  it('hts: credentials, the four routes, the components it generated', async () => {
+  it('hts: credentials, the admin token, the wallet project id, the four routes, the components it generated', async () => {
     expect(await add('hts')).toEqual([
       CREDENTIALS,
+      ADMIN_TOKEN,
+      WALLETCONNECT,
       'API route: POST /api/tokens/create',
       'API route: GET /api/tokens/info',
       'API route: POST /api/tokens/mint',
@@ -73,8 +79,9 @@ describe('next steps', () => {
     ]);
   });
 
-  it('wallet: no credentials or routes (nothing server-side)', async () => {
+  it('wallet: the wallet project id and the connect component (nothing server-side)', async () => {
     expect(await add('wallet')).toEqual([
+      WALLETCONNECT,
       'Render <ConnectWallet /> (src/components/ConnectWallet.tsx) from a page',
       'Start the dev server: npm run dev',
     ]);

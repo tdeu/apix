@@ -1,430 +1,283 @@
-{{!-- META: {"name": "Wallet Service", "description": "Multi-wallet integration service for Hedera", "language": "typescript"} --}}
-{{#ifLanguage language "typescript"}}import { Transaction } from '@hiero-ledger/sdk';
+{{!-- META: {"name": "Wallet Service", "description": "Hedera WalletConnect (DAppConnector) service — users sign their own transactions", "language": "typescript"} --}}
+{{#ifLanguage language "typescript"}}'use client';
 
-export type WalletProvider = 'hashpack' | 'blade' | 'metamask';
+// Hedera WalletConnect service. The user's own wallet (HashPack, Kabila, Blade,
+// any WalletConnect-compatible Hedera wallet) signs and submits the user's
+// transactions through the DAppConnector. The operator key never signs for a
+// user — admin actions (create/mint/distribute) live in the server routes.
+//
+// This module's own code imports only @hiero-ledger/sdk. Transactions are built
+// with that SDK, frozen with the connected account as payer and explicit node
+// account ids, serialized to bytes and handed to the wallet as a base64 string,
+// so the wallet signs exactly what will be submitted. The DAppConnector's own
+// @hashgraph/sdk types never reach this app's code.
+import {
+  DAppConnector,
+  HederaChainId,
+  HederaJsonRpcMethod,
+  HederaSessionEvent,
+} from '@hashgraph/hedera-wallet-connect';
+import {
+  AccountId,
+  Client,
+  LedgerId,
+  TokenAssociateTransaction,
+  TokenId,
+  TransactionId,
+  TransferTransaction,
+} from '@hiero-ledger/sdk';
+// Session type taken from the connector itself, so this app imports no
+// @walletconnect/* package directly.
+type WalletSession = Awaited<ReturnType<DAppConnector['openModal']>>;
 
-export interface WalletAccount {
+export type HederaNetwork = 'testnet' | 'mainnet';
+
+export interface WalletConnection {
   accountId: string;
-  evmAddress?: string;
-  publicKey?: string;
-  network: 'testnet' | 'mainnet';
+  network: HederaNetwork;
 }
 
-export interface WalletConnectionState {
-  isConnected: boolean;
-  isConnecting: boolean;
-  provider?: WalletProvider;
-  account?: WalletAccount;
-  accounts: WalletAccount[];
-  error?: string;
+/** The network the app targets. Public, non-secret. */
+export function hederaNetwork(): HederaNetwork {
+  return process.env.NEXT_PUBLIC_HEDERA_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
 }
 
-export interface SignTransactionOptions {
-  transaction: Transaction;
-  accountId?: string;
-  returnTransaction?: boolean;
+// NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is public by design (it ships to the
+// browser). It is NOT a secret. Get a free one at https://cloud.reown.com.
+function projectId(): string {
+  const id = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
+  if (!id) {
+    throw new Error(
+      'NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is not set. Create a free WalletConnect/Reown project at ' +
+      'https://cloud.reown.com and set NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID in your .env.local. ' +
+      'It is a public value and safe to expose in the browser.'
+    );
+  }
+  return id;
 }
 
-export interface WalletAdapter {
-  id: WalletProvider;
-  name: string;
-  icon?: string;
-  isAvailable(): Promise<boolean>;
-  connect(): Promise<WalletAccount[]>;
-  disconnect(): Promise<void>;
-  signTransaction(options: SignTransactionOptions): Promise<Transaction>;
-  getAccountInfo(accountId: string): Promise<any>;
-}
+let connectorPromise: Promise<DAppConnector> | null = null;
 
-// HashPack Wallet Adapter
-export class HashPackAdapter implements WalletAdapter {
-  id: WalletProvider = 'hashpack';
-  name = 'HashPack';
-  icon = 'https://www.hashpack.app/img/logo.svg';
-
-  private hashpack: any;
-
-  constructor() {
-    // HashPack is injected into window object
-    this.hashpack = (window as any).hashpack;
-  }
-
-  async isAvailable(): Promise<boolean> {
-    return typeof window !== 'undefined' && !!(window as any).hashpack;
-  }
-
-  async connect(): Promise<WalletAccount[]> {
-    if (!this.hashpack) {
-      throw new Error('HashPack wallet not found. Please install HashPack extension.');
-    }
-
-    try {
-      const initData = await this.hashpack.init({
-        name: '{{projectName}}',
-        description: 'Hedera application powered by APIx',
-        iconUrl: 'https://hashpack.app/img/logo.svg'
-      });
-
-      if (!initData.success) {
-        throw new Error('Failed to initialize HashPack');
-      }
-
-      const accounts: WalletAccount[] = initData.savedPairings?.map((pairing: any) => ({
-        accountId: pairing.accountIds[0],
-        evmAddress: pairing.accountIds[0] ? this.accountIdToEvmAddress(pairing.accountIds[0]) : undefined,
-        network: pairing.network as 'testnet' | 'mainnet'
-      })) || [];
-
-      if (accounts.length === 0) {
-        // Request pairing if no saved pairings
-        const pairingData = await this.hashpack.requestAccountInfo();
-        
-        if (pairingData.success && pairingData.accountIds?.length > 0) {
-          accounts.push({
-            accountId: pairingData.accountIds[0],
-            evmAddress: this.accountIdToEvmAddress(pairingData.accountIds[0]),
-            network: pairingData.network as 'testnet' | 'mainnet'
-          });
-        }
-      }
-
-      return accounts;
-    } catch (error) {
-      throw new Error(`HashPack connection failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
-  async disconnect(): Promise<void> {
-    if (this.hashpack) {
-      await this.hashpack.disconnect();
-    }
-  }
-
-  async signTransaction(options: SignTransactionOptions): Promise<Transaction> {
-    if (!this.hashpack) {
-      throw new Error('HashPack wallet not connected');
-    }
-
-    try {
-      const transactionBytes = options.transaction.toBytes();
-      const base64Transaction = Buffer.from(transactionBytes).toString('base64');
-
-      const signedTransaction = await this.hashpack.signTransaction({
-        transactionBytes: base64Transaction,
-        accountId: options.accountId
-      });
-
-      if (!signedTransaction.success) {
-        throw new Error('Transaction signing failed');
-      }
-
-      // Reconstruct transaction from signed bytes
-      const signedBytes = Buffer.from(signedTransaction.signedTransaction, 'base64');
-      return Transaction.fromBytes(signedBytes);
-    } catch (error) {
-      throw new Error(`Transaction signing failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
-  async getAccountInfo(_accountId: string): Promise<any> {
-    if (!this.hashpack) {
-      throw new Error('HashPack wallet not connected');
-    }
-
-    const response = await this.hashpack.requestAccountInfo();
-    return response;
-  }
-
-  private accountIdToEvmAddress(accountId: string): string {
-    // Convert Hedera account ID to EVM address
-    const parts = accountId.split('.');
-    if (parts.length !== 3) return '';
-    
-    const num = parseInt(parts[2]);
-    const hex = num.toString(16).padStart(40, '0');
-    return `0x${hex}`;
-  }
-}
-
-// Blade Wallet Adapter
-export class BladeAdapter implements WalletAdapter {
-  id: WalletProvider = 'blade';
-  name = 'Blade';
-  icon = 'https://bladewallet.io/img/logo.svg';
-
-  async isAvailable(): Promise<boolean> {
-    return typeof window !== 'undefined' && !!(window as any).bladeWallet;
-  }
-
-  async connect(): Promise<WalletAccount[]> {
-    const blade = (window as any).bladeWallet;
-    if (!blade) {
-      throw new Error('Blade wallet not found. Please install Blade extension.');
-    }
-
-    try {
-      const result = await blade.requestAccount();
-      
-      if (result.accounts && result.accounts.length > 0) {
-        return result.accounts.map((account: any) => ({
-          accountId: account.accountId,
-          evmAddress: account.evmAddress,
-          network: account.network || 'testnet'
-        }));
-      }
-
-      return [];
-    } catch (error) {
-      throw new Error(`Blade connection failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
-  async disconnect(): Promise<void> {
-    const blade = (window as any).bladeWallet;
-    if (blade && blade.disconnect) {
-      await blade.disconnect();
-    }
-  }
-
-  async signTransaction(options: SignTransactionOptions): Promise<Transaction> {
-    const blade = (window as any).bladeWallet;
-    if (!blade) {
-      throw new Error('Blade wallet not connected');
-    }
-
-    try {
-      const transactionBytes = options.transaction.toBytes();
-      const result = await blade.signTransaction({
-        transaction: Buffer.from(transactionBytes).toString('base64'),
-        accountId: options.accountId
-      });
-
-      if (result.signedTransaction) {
-        const signedBytes = Buffer.from(result.signedTransaction, 'base64');
-        return Transaction.fromBytes(signedBytes);
-      }
-
-      throw new Error('No signed transaction returned');
-    } catch (error) {
-      throw new Error(`Transaction signing failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
-  async getAccountInfo(accountId: string): Promise<any> {
-    const blade = (window as any).bladeWallet;
-    if (!blade) {
-      throw new Error('Blade wallet not connected');
-    }
-
-    return blade.getAccountInfo(accountId);
-  }
-}
-
-// Wallet Service Manager
-export class WalletService {
-  private adapters: Map<WalletProvider, WalletAdapter> = new Map();
-  private currentAdapter?: WalletAdapter;
-  private connectionState: WalletConnectionState = {
-    isConnected: false,
-    isConnecting: false,
-    accounts: []
-  };
-
-  constructor() {
-    this.registerAdapters();
-  }
-
-  private registerAdapters(): void {
-    this.adapters.set('hashpack', new HashPackAdapter());
-    this.adapters.set('blade', new BladeAdapter());
-  }
-
-  async getAvailableWallets(): Promise<WalletProvider[]> {
-    const available: WalletProvider[] = [];
-    
-    for (const [id, adapter] of this.adapters.entries()) {
-      try {
-        if (await adapter.isAvailable()) {
-          available.push(id);
-        }
-      } catch (error) {
-        console.warn(`Error checking wallet availability for ${id}:`, error);
-      }
-    }
-    
-    return available;
-  }
-
-  async connect(providerId: WalletProvider): Promise<WalletAccount[]> {
-    const adapter = this.adapters.get(providerId);
-    if (!adapter) {
-      throw new Error(`Wallet provider ${providerId} not supported`);
-    }
-
-    this.connectionState.isConnecting = true;
-    this.connectionState.error = undefined;
-
-    try {
-      const accounts = await adapter.connect();
-      
-      this.currentAdapter = adapter;
-      this.connectionState = {
-        isConnected: true,
-        isConnecting: false,
-        provider: providerId,
-        accounts,
-        account: accounts[0] // Default to first account
+async function getConnector(): Promise<DAppConnector> {
+  if (!connectorPromise) {
+    connectorPromise = (async () => {
+      const network = hederaNetwork();
+      const ledgerId = network === 'mainnet' ? LedgerId.MAINNET : LedgerId.TESTNET;
+      const chain = network === 'mainnet' ? HederaChainId.Mainnet : HederaChainId.Testnet;
+      const metadata = {
+        name: (typeof document !== 'undefined' && document.title) || 'Hedera App',
+        description: 'Hedera dApp',
+        url: typeof window !== 'undefined' ? window.location.origin : '',
+        icons: typeof window !== 'undefined' ? [window.location.origin + '/favicon.ico'] : [],
       };
-
-      // Persist connection
-      this.saveConnectionState();
-
-      return accounts;
-    } catch (error) {
-      this.connectionState.isConnecting = false;
-      this.connectionState.error = error instanceof Error ? error.message : 'Connection failed';
-      throw error;
-    }
+      const connector = new DAppConnector(
+        metadata,
+        // LedgerId is identical across @hiero-ledger/sdk and @hashgraph/sdk; the
+        // cast bridges the nominal type so this app imports only @hiero-ledger/sdk.
+        ledgerId as unknown as ConstructorParameters<typeof DAppConnector>[1],
+        projectId(),
+        Object.values(HederaJsonRpcMethod),
+        [HederaSessionEvent.ChainChanged, HederaSessionEvent.AccountsChanged],
+        [chain],
+      );
+      await connector.init({ logger: 'error' });
+      return connector;
+    })();
   }
-
-  async disconnect(): Promise<void> {
-    if (this.currentAdapter) {
-      await this.currentAdapter.disconnect();
-    }
-
-    this.currentAdapter = undefined;
-    this.connectionState = {
-      isConnected: false,
-      isConnecting: false,
-      accounts: []
-    };
-
-    this.clearConnectionState();
-  }
-
-  async switchAccount(accountId: string): Promise<void> {
-    const account = this.connectionState.accounts.find(acc => acc.accountId === accountId);
-    if (!account) {
-      throw new Error('Account not found');
-    }
-
-    this.connectionState.account = account;
-    this.saveConnectionState();
-  }
-
-  async signTransaction(transaction: Transaction, accountId?: string): Promise<Transaction> {
-    if (!this.currentAdapter || !this.connectionState.isConnected) {
-      throw new Error('Wallet not connected');
-    }
-
-    const targetAccountId = accountId || this.connectionState.account?.accountId;
-    if (!targetAccountId) {
-      throw new Error('No account selected');
-    }
-
-    return this.currentAdapter.signTransaction({
-      transaction,
-      accountId: targetAccountId
-    });
-  }
-
-  getConnectionState(): WalletConnectionState {
-    return { ...this.connectionState };
-  }
-
-  getCurrentAdapter(): WalletAdapter | undefined {
-    return this.currentAdapter;
-  }
-
-  // Auto-connect to previously connected wallet
-  async autoConnect(): Promise<boolean> {
-    const savedState = this.loadConnectionState();
-    if (savedState?.provider && savedState.isConnected) {
-      try {
-        await this.connect(savedState.provider);
-        return true;
-      } catch (error) {
-        console.warn('Auto-connect failed:', error);
-        this.clearConnectionState();
-      }
-    }
-    return false;
-  }
-
-  private saveConnectionState(): void {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('apix_wallet_connection', JSON.stringify({
-        provider: this.connectionState.provider,
-        accountId: this.connectionState.account?.accountId,
-        isConnected: this.connectionState.isConnected
-      }));
-    }
-  }
-
-  private loadConnectionState(): any {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('apix_wallet_connection');
-      return saved ? JSON.parse(saved) : null;
-    }
-    return null;
-  }
-
-  private clearConnectionState(): void {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('apix_wallet_connection');
-    }
-  }
+  return connectorPromise;
 }
 
-// Default instance
-export const walletService = new WalletService();
-
-export default WalletService;
-{{else}}const { Transaction } = require('@hiero-ledger/sdk');
-
-class HashPackAdapter {
-  constructor() {
-    this.id = 'hashpack';
-    this.name = 'HashPack';
-    this.hashpack = typeof window !== 'undefined' ? window.hashpack : null;
-  }
-
-  async isAvailable() {
-    return typeof window !== 'undefined' && !!window.hashpack;
-  }
-
-  async connect() {
-    if (!this.hashpack) {
-      throw new Error('HashPack wallet not found');
-    }
-
-    // JavaScript implementation similar but without types
-    // Simplified for brevity
-  }
-
-  // ... other methods
+function accountFromSession(session: WalletSession): string | null {
+  // namespaces.hedera.accounts looks like ["hedera:testnet:0.0.12345"]
+  const accounts = session.namespaces?.hedera?.accounts ?? [];
+  const first = accounts[0];
+  return first ? first.split(':').pop() ?? null : null;
 }
 
-class WalletService {
-  constructor() {
-    this.adapters = new Map();
-    this.connectionState = {
-      isConnected: false,
-      isConnecting: false,
-      accounts: []
-    };
-    this.registerAdapters();
+/** Opens the wallet-selection modal and returns the connected Hedera account. */
+export async function connectWallet(): Promise<WalletConnection> {
+  const connector = await getConnector();
+  const session = await connector.openModal();
+  const accountId = accountFromSession(session);
+  if (!accountId) {
+    throw new Error('Wallet connected but returned no Hedera account.');
   }
-
-  registerAdapters() {
-    this.adapters.set('hashpack', new HashPackAdapter());
-  }
-
-  // ... other methods
+  return { accountId, network: hederaNetwork() };
 }
 
-module.exports = {
-  WalletService,
-  walletService: new WalletService()
-};
+export async function disconnectWallet(): Promise<void> {
+  const connector = await getConnector();
+  await connector.disconnectAll().catch(() => undefined);
+}
+
+function networkClient(): Client {
+  return hederaNetwork() === 'mainnet' ? Client.forMainnet() : Client.forTestnet();
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+// Sign and submit a transaction the user built, through their wallet. The tx is
+// already frozen with the user as payer and explicit node ids.
+async function signAndExecute(accountId: string, transactionBytes: Uint8Array): Promise<void> {
+  const connector = await getConnector();
+  await connector.signAndExecuteTransaction({
+    signerAccountId: `hedera:${hederaNetwork()}:${accountId}`,
+    transactionList: toBase64(transactionBytes),
+  });
+}
+
+/** The connected user associates a token with their own account (they sign it). */
+export async function associateToken(accountId: string, tokenId: string): Promise<void> {
+  const payer = AccountId.fromString(accountId);
+  const tx = new TokenAssociateTransaction()
+    .setAccountId(payer)
+    .setTokenIds([TokenId.fromString(tokenId)])
+    .setTransactionId(TransactionId.generate(payer))
+    .freezeWith(networkClient());
+  await signAndExecute(accountId, tx.toBytes());
+}
+
+/** The connected user sends their own tokens to another account (they sign it). */
+export async function sendTokens(
+  accountId: string,
+  tokenId: string,
+  toAccountId: string,
+  amount: number,
+): Promise<void> {
+  const payer = AccountId.fromString(accountId);
+  const token = TokenId.fromString(tokenId);
+  const tx = new TransferTransaction()
+    .addTokenTransfer(token, payer, -amount)
+    .addTokenTransfer(token, AccountId.fromString(toAccountId), amount)
+    .setTransactionId(TransactionId.generate(payer))
+    .freezeWith(networkClient());
+  await signAndExecute(accountId, tx.toBytes());
+}
+{{else}}'use client';
+
+// Hedera WalletConnect service (JavaScript). The user's own wallet signs and
+// submits the user's transactions through the DAppConnector; the operator key
+// never signs for a user. Transactions are built with @hiero-ledger/sdk, frozen
+// with the connected account as payer, serialized and handed to the wallet.
+import {
+  DAppConnector,
+  HederaChainId,
+  HederaJsonRpcMethod,
+  HederaSessionEvent,
+} from '@hashgraph/hedera-wallet-connect';
+import {
+  AccountId,
+  Client,
+  LedgerId,
+  TokenAssociateTransaction,
+  TokenId,
+  TransactionId,
+  TransferTransaction,
+} from '@hiero-ledger/sdk';
+
+export function hederaNetwork() {
+  return process.env.NEXT_PUBLIC_HEDERA_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
+}
+
+function projectId() {
+  const id = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
+  if (!id) {
+    throw new Error(
+      'NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is not set. Create a free WalletConnect/Reown project at ' +
+      'https://cloud.reown.com and set it in your environment. It is a public value, safe to expose.'
+    );
+  }
+  return id;
+}
+
+let connectorPromise = null;
+
+async function getConnector() {
+  if (!connectorPromise) {
+    connectorPromise = (async () => {
+      const network = hederaNetwork();
+      const ledgerId = network === 'mainnet' ? LedgerId.MAINNET : LedgerId.TESTNET;
+      const chain = network === 'mainnet' ? HederaChainId.Mainnet : HederaChainId.Testnet;
+      const metadata = {
+        name: (typeof document !== 'undefined' && document.title) || 'Hedera App',
+        description: 'Hedera dApp',
+        url: typeof window !== 'undefined' ? window.location.origin : '',
+        icons: typeof window !== 'undefined' ? [window.location.origin + '/favicon.ico'] : [],
+      };
+      const connector = new DAppConnector(
+        metadata,
+        ledgerId,
+        projectId(),
+        Object.values(HederaJsonRpcMethod),
+        [HederaSessionEvent.ChainChanged, HederaSessionEvent.AccountsChanged],
+        [chain],
+      );
+      await connector.init({ logger: 'error' });
+      return connector;
+    })();
+  }
+  return connectorPromise;
+}
+
+function accountFromSession(session) {
+  const accounts = (session.namespaces && session.namespaces.hedera && session.namespaces.hedera.accounts) || [];
+  const first = accounts[0];
+  return first ? first.split(':').pop() || null : null;
+}
+
+export async function connectWallet() {
+  const connector = await getConnector();
+  const session = await connector.openModal();
+  const accountId = accountFromSession(session);
+  if (!accountId) throw new Error('Wallet connected but returned no Hedera account.');
+  return { accountId, network: hederaNetwork() };
+}
+
+export async function disconnectWallet() {
+  const connector = await getConnector();
+  await connector.disconnectAll().catch(() => undefined);
+}
+
+function networkClient() {
+  return hederaNetwork() === 'mainnet' ? Client.forMainnet() : Client.forTestnet();
+}
+
+function toBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+async function signAndExecute(accountId, transactionBytes) {
+  const connector = await getConnector();
+  await connector.signAndExecuteTransaction({
+    signerAccountId: `hedera:${hederaNetwork()}:${accountId}`,
+    transactionList: toBase64(transactionBytes),
+  });
+}
+
+export async function associateToken(accountId, tokenId) {
+  const payer = AccountId.fromString(accountId);
+  const tx = new TokenAssociateTransaction()
+    .setAccountId(payer)
+    .setTokenIds([TokenId.fromString(tokenId)])
+    .setTransactionId(TransactionId.generate(payer))
+    .freezeWith(networkClient());
+  await signAndExecute(accountId, tx.toBytes());
+}
+
+export async function sendTokens(accountId, tokenId, toAccountId, amount) {
+  const payer = AccountId.fromString(accountId);
+  const token = TokenId.fromString(tokenId);
+  const tx = new TransferTransaction()
+    .addTokenTransfer(token, payer, -amount)
+    .addTokenTransfer(token, AccountId.fromString(toAccountId), amount)
+    .setTransactionId(TransactionId.generate(payer))
+    .freezeWith(networkClient());
+  await signAndExecute(accountId, tx.toBytes());
+}
 {{/ifLanguage}}

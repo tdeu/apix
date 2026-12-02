@@ -122,14 +122,22 @@ describe('signing model and dependencies', () => {
     await fs.remove(root);
   });
 
-  it('never sends the wallet account as treasury or sender (hts)', async () => {
+  it('users sign their own actions; admin routes are gated by the operator token (hts)', async () => {
     await generate('hts');
     const tokenManager = await fs.readFile(path.join(root, 'src/components/TokenManager.tsx'), 'utf8');
-    expect(tokenManager).toMatch(/Signing model: every operation below is signed on the server by the\r?\n\/\/ operator account/);
+    // Signing model: user actions go through the wallet, admin actions stay server-side
+    expect(tokenManager).toMatch(/Signing model \(APIX-53\)/);
+    expect(tokenManager).toMatch(/wallet\.send\(/);
     expect(tokenManager).not.toMatch(/(fromAccountId|treasuryAccountId):\s*wallet/);
 
     const transfer = await fs.readFile(path.join(root, 'src/app/api/tokens/transfer/route.ts'), 'utf8');
     const create = await fs.readFile(path.join(root, 'src/app/api/tokens/create/route.ts'), 'utf8');
+    const mint = await fs.readFile(path.join(root, 'src/app/api/tokens/mint/route.ts'), 'utf8');
+    // The operator-signed admin routes require Authorization: Bearer $ADMIN_API_TOKEN (no default)
+    for (const route of [transfer, create, mint]) {
+      expect(route).toMatch(/ADMIN_API_TOKEN/);
+      expect(route).toMatch(/Bearer \$\{adminToken\}/);
+    }
     expect(transfer).not.toMatch(/body\.fromAccountId/);
     expect(create).not.toMatch(/body\.treasuryAccountId|createToken\(body\)/);
   }, 120_000);

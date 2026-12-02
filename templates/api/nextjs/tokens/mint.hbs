@@ -1,10 +1,31 @@
 {{!-- META: {"name": "Token Mint API Route", "description": "Next.js API route for token minting", "language": "typescript"} --}}
 {{#ifLanguage language "typescript"}}// App Router route handler: app/api/tokens/mint/route.ts
+//
+// ADMIN action: minting uses the operator key (it holds the supply key), so this
+// route is gated by an admin token. User actions are signed by the user's own
+// wallet on the client, never here — see lib/hedera/wallet-service.ts.
 import { NextRequest, NextResponse } from 'next/server';
 import { htsManager } from '{{importFrom "hts-operations"}}';
 import { MintTokenParams } from '{{importFrom "hedera-types"}}';
 
+// Require `Authorization: Bearer $ADMIN_API_TOKEN` (server-only; no default).
+function requireAdmin(request: NextRequest): NextResponse | null {
+  const adminToken = process.env.ADMIN_API_TOKEN;
+  if (!adminToken) {
+    return NextResponse.json(
+      { error: 'Admin actions are disabled: set ADMIN_API_TOKEN (server-only) to enable them.' },
+      { status: 503 }
+    );
+  }
+  if (request.headers.get('authorization') !== `Bearer ${adminToken}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const body: MintTokenParams = await request.json();
     
@@ -54,12 +75,27 @@ export async function POST(request: NextRequest) {
 }
 
 {{else}}// pages/api/tokens/mint.js
+// ADMIN action (operator-signed): gated by ADMIN_API_TOKEN.
 const { htsManager } = require('{{importFrom "hts-operations"}}');
+
+function requireAdmin(req, res) {
+  const adminToken = process.env.ADMIN_API_TOKEN;
+  if (!adminToken) {
+    res.status(503).json({ error: 'Admin actions are disabled: set ADMIN_API_TOKEN (server-only) to enable them.' });
+    return false;
+  }
+  if (req.headers.authorization !== `Bearer ${adminToken}`) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return false;
+  }
+  return true;
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+  if (!requireAdmin(req, res)) return;
 
   try {
     const { tokenId, amount, metadata } = req.body;
