@@ -23,6 +23,21 @@ const SDK_DIR = path.join(REPO_ROOT, 'node_modules', '@hiero-ledger', 'sdk');
 const SHIMS = `
 declare module 'react';
 declare module 'server-only';
+// WalletConnect is a generated-app dependency, not installed here. Shim it so
+// the browser wallet service's @hiero-ledger/sdk usage still type-checks.
+declare module '@hashgraph/hedera-wallet-connect' {
+  export class DAppConnector {
+    constructor(...args: any[]);
+    init(opts?: any): Promise<void>;
+    openModal(...args: any[]): Promise<any>;
+    signAndExecuteTransaction(params: any): Promise<any>;
+    disconnectAll(): Promise<void>;
+    signers: any[];
+  }
+  export const HederaChainId: any;
+  export const HederaJsonRpcMethod: any;
+  export const HederaSessionEvent: any;
+}
 declare module 'next/server' {
   export class NextRequest extends Request { readonly nextUrl: URL; }
   export class NextResponse extends Response { static json(body: unknown, init?: ResponseInit): NextResponse; }
