@@ -101,7 +101,13 @@ export interface ContractQueryResult {
 export interface TopicOptions {
   memo?: string;
   adminKey?: boolean;
-  submitKey?: boolean;
+  /**
+   * By default the topic gets the operator's public key as submit key, so only
+   * the operator can post to it. `openSubmit: true` creates an open topic
+   * instead: ANYONE can post to it, so its messages prove nothing about who
+   * sent them.
+   */
+  openSubmit?: boolean;
   autoRenewPeriod?: number;
 }
 
@@ -621,7 +627,10 @@ export class HederaOperationsService {
       const transaction = new TopicCreateTransaction().setMaxTransactionFee(new Hbar(2));
       if (options.memo) transaction.setTopicMemo(options.memo);
       if (options.adminKey) transaction.setAdminKey(this.requireOperatorKey().publicKey);
-      if (options.submitKey) transaction.setSubmitKey(this.requireOperatorKey().publicKey);
+      // Submit key by default; an open topic (openSubmit: true) lets anyone post to it.
+      // The operator signs every submitTopicMessage, so no other signature is needed.
+      const submitKey = options.openSubmit !== true;
+      if (submitKey) transaction.setSubmitKey(this.requireOperatorKey().publicKey);
       if (options.autoRenewPeriod) transaction.setAutoRenewPeriod(options.autoRenewPeriod);
 
       logger.info('Submitting topic creation transaction...');
@@ -639,7 +648,7 @@ export class HederaOperationsService {
           topicId,
           memo: options.memo || '',
           adminKey: !!options.adminKey,
-          submitKey: !!options.submitKey,
+          submitKey,
           network: this.network,
           transactionUrl: this.getExplorerUrl(transactionId, 'transaction')
         }

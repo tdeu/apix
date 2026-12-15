@@ -87,12 +87,18 @@ Packages: `@hiero-ledger/sdk`, `server-only`.
 |---|---|
 | `src/lib/hedera/client.ts` | Shared with `hts` (not rewritten if identical). |
 | `src/lib/hedera/consensus-operations.ts` | `consensusManager`: create topic, submit message, with input checks. |
-| `src/app/api/consensus/topics/route.ts` | `POST /api/consensus/topics` `{ "memo"?: string, "restrictSubmit"?: boolean }` → TopicCreateTransaction |
+| `src/app/api/consensus/topics/route.ts` | `POST /api/consensus/topics` `{ "memo"?: string, "openSubmit"?: boolean }` → TopicCreateTransaction |
 | `src/app/api/consensus/messages/route.ts` | `POST /api/consensus/messages` `{ "topicId": "0.0.x", "message": string }` → TopicMessageSubmitTransaction |
 
 Messages are limited to 1024 bytes and memos to 100 bytes (HTTP 400
-otherwise). `restrictSubmit: true` sets the operator key as the topic's
-submit key.
+otherwise).
+
+Every topic gets a submit key by default: the operator's public key, so
+only your server (which signs every message with the operator key) can post
+to it. To create an open topic, pass `"openSubmit": true`. Anyone can then
+post to it, so its messages prove nothing about who sent them. Before
+APIX-92 the default was an open topic and `restrictSubmit: true` added the
+key; `restrictSubmit` is now ignored.
 
 ## smart-contract (alias: contract)
 

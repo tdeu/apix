@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Topics created by APIX and by generated apps now have a submit key by
+  default; an open topic is an explicit opt-out. (APIX-92)
+  - Generated apps (`apix add consensus`): `consensusManager.createTopic` and
+    `POST /api/consensus/topics` set the operator's public key as submit key
+    unless `openSubmit: true` is passed. The old opt-in `restrictSubmit` is
+    gone and is ignored if sent.
+  - APIX's library: `hedera-operations.createTopic` sets the operator's key as
+    submit key unless `openSubmit: true`. The old `submitKey` option is
+    removed.
+  - Submitting messages needs nothing new: the operator signs every message,
+    and its key is the submit key.
+- `docs/MAINNET_PROOF.md` records that the mainnet proof topic `0.0.10917504`
+  has no admin key and no submit key, so anyone can post to it. It is a proof
+  artifact only and must never be reused for verification records.
+
 ## 2.3.0 (2026-12-02)
 
 2.3.0 is the first stable release of what the 2.3.0 betas shipped: `scan`, the
