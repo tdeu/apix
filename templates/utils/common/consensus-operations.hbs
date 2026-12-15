@@ -10,8 +10,13 @@ const ENTITY_ID = /^\d+\.\d+\.\d+$/;
 
 export interface CreateTopicParams {
   memo?: string;
-  /** Only the operator account may submit messages to the topic */
-  restrictSubmit?: boolean;
+  /**
+   * By default the topic gets a submit key (the operator's public key), so
+   * only this server can post to it. `openSubmit: true` creates an open topic
+   * instead: ANYONE can post to it, so its messages prove nothing about who
+   * sent them. Only use it on purpose.
+   */
+  openSubmit?: boolean;
 }
 
 export interface CreateTopicResult {
@@ -84,16 +89,24 @@ export class ConsensusManager {
   async createTopic(params: CreateTopicParams = {}): Promise<CreateTopicResult> {
     const memo = validateMemo(params.memo);
 
+    const client = this.client;
     const transaction = new TopicCreateTransaction();
     if (memo) {
       transaction.setTopicMemo(memo);
     }
-    if (params.restrictSubmit) {
-      transaction.setSubmitKey(createDefaultClient().getOperatorPrivateKey().publicKey);
+    // Submit key by default. An open topic (openSubmit: true) lets anyone post to it.
+    if (params.openSubmit !== true) {
+      // The key of the client that signs every submitMessage below, so the
+      // operator's signature is the only one a message needs.
+      const submitKey = client.operatorPublicKey;
+      if (!submitKey) {
+        throw new Error('The Hedera client has no operator key, so the topic cannot get a submit key');
+      }
+      transaction.setSubmitKey(submitKey);
     }
 
-    const response = await transaction.execute(this.client);
-    const receipt = await response.getReceipt(this.client);
+    const response = await transaction.execute(client);
+    const receipt = await response.getReceipt(client);
     if (!receipt.topicId) {
       throw new Error('Topic creation receipt has no topic ID');
     }

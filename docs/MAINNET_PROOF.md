@@ -32,6 +32,25 @@ symbol, decimals, keys, supply, topic memo, message contents).
 
 4 of 4 steps succeeded and were mirror-verified. Nothing was retried.
 
+## Topic keys
+
+Checked on the mainnet mirror node on 2026-12-15
+(`GET /api/v1/topics/0.0.10917504`):
+
+- Admin key: **no**
+- Submit key: **no**
+
+With no admin key, topic `0.0.10917504` is immutable: nobody can update or
+delete it. With no submit key, **anyone can submit messages to it**, so a
+message on this topic proves nothing about who sent it. The topic is only a
+proof artifact of APIX's first mainnet run. It must never be reused for
+verification records. Those will go to a separate topic that has a submit
+key (APIX-45).
+
+This topic was created before APIX-92. From the next release, topics
+created by APIX and by generated apps get a submit key by default; see the
+[CHANGELOG](../CHANGELOG.md).
+
 ## Cost
 
 **Total cost: 11.86271276 ℏ**, the change in the operator's balance

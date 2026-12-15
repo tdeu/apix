@@ -3,13 +3,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { consensusManager, ConsensusInputError } from '{{importFrom "consensus-operations"}}';
 
-// POST /api/consensus/topics  { "memo"?: string, "restrictSubmit"?: boolean }
+// POST /api/consensus/topics  { "memo"?: string, "openSubmit"?: boolean }
+// The topic gets the operator's key as submit key unless "openSubmit": true.
+// An open topic lets anyone post to it.
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const result = await consensusManager.createTopic({
       memo: body.memo,
-      restrictSubmit: body.restrictSubmit === true,
+      openSubmit: body.openSubmit === true,
     });
     return NextResponse.json({ success: true, data: result });
   } catch (error) {
