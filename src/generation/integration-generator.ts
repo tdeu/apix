@@ -322,6 +322,22 @@ export class IntegrationGenerator {
       );
     }
 
+    // Admin token routes refuse to run without a server-only admin token
+    if (files.some(file => file.content.includes('ADMIN_API_TOKEN'))) {
+      steps.push(
+        'Set ADMIN_API_TOKEN in .env.local (server-only, never NEXT_PUBLIC_) to a long random string. ' +
+        'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default).'
+      );
+    }
+
+    // The WalletConnect wallet flow needs a public project id
+    if (files.some(file => file.content.includes('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID'))) {
+      steps.push(
+        'Set NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID (public, safe in the browser) from a free project at https://cloud.reown.com. ' +
+        'The wallet lets users sign their own transactions; the operator never signs for them.'
+      );
+    }
+
     // API routes, with the HTTP methods they actually export
     for (const file of files) {
       const match = file.path.split(/[\\/]/).join('/').match(/(?:^|\/)app(\/api\/.*)\/route\.ts$/);

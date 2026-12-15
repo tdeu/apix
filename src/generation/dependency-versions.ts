@@ -12,6 +12,13 @@ const GENERATED_DEPENDENCY_VERSIONS: Record<string, string> = {
   '@hiero-ledger/sdk': HEDERA_SDK_VERSION_RANGE,
   // Makes importing a server module from a client component a build error
   'server-only': '^0.0.1',
+  // Hedera WalletConnect: lets users sign their own transactions with their own
+  // wallet (DAppConnector). v1.5.x is the DAppConnector line; it peers on
+  // @hashgraph/sdk and the @walletconnect/* packages, which npm installs
+  // automatically. The generated app's own code imports only @hiero-ledger/sdk
+  // (transactions are serialized to base64 and handed to DAppConnector), so the
+  // two SDKs never meet at the type level.
+  '@hashgraph/hedera-wallet-connect': '~1.5.1',
 };
 
 /**

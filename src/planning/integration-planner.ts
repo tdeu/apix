@@ -307,8 +307,12 @@ import {
       };
       
       // Add dependencies (server-only makes a client-side import of the
-      // operator key a build error)
-      plan.dependencies = context.framework === 'next.js' ? ['@hiero-ledger/sdk', 'server-only'] : ['@hiero-ledger/sdk'];
+      // operator key a build error). The HTS UI (TokenManager/useWallet) lets a
+      // user sign their own send/associate with their wallet, so it needs the
+      // WalletConnect service too — see createWalletPlan.
+      plan.dependencies = context.framework === 'next.js'
+        ? ['@hiero-ledger/sdk', 'server-only', '@hashgraph/hedera-wallet-connect']
+        : ['@hiero-ledger/sdk'];
       
       // Select templates based on framework
       plan.templates = this.selectHTSTemplates(context.framework, htsConfig, plan.layout!);
@@ -334,8 +338,9 @@ import {
 
     private async createWalletPlan(plan: IntegrationPlan): Promise<IntegrationPlan> {
       plan.type = 'wallet';
-      // lib/hedera/wallet-service imports @hiero-ledger/sdk
-      plan.dependencies = ['@hiero-ledger/sdk'];
+      // lib/hedera/wallet-service imports @hiero-ledger/sdk and the Hedera
+      // WalletConnect DAppConnector (users sign their own transactions).
+      plan.dependencies = ['@hiero-ledger/sdk', '@hashgraph/hedera-wallet-connect'];
       plan.templates = [
         {
           templateId: 'utils/common/wallet-service',
@@ -474,6 +479,9 @@ import {
             ...['create', 'info', 'mint', 'transfer'].map(route =>
               module(`api/nextjs/tokens/${route}`, 'api', apiRouteFile(layout, `tokens/${route}`))),
             module('hooks/react/useTokens', 'hook', moduleFile(layout, 'use-tokens', '.ts')),
+            // useWallet/TokenManager let a user sign their own send/associate via
+            // their wallet, so the WalletConnect service ships with hts too.
+            module('utils/common/wallet-service', 'utility', moduleFile(layout, 'wallet-service', '.ts')),
             module('hooks/react/useWallet', 'hook', moduleFile(layout, 'use-wallet', '.ts')),
             module('components/ui/Button', 'component', moduleFile(layout, 'ui-button', '.tsx')),
             module('components/ui/Input', 'component', moduleFile(layout, 'ui-input', '.tsx')),

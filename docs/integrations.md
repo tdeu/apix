@@ -11,19 +11,27 @@ project is restored exactly as it was.
 
 ## Signing model
 
-All Hedera transactions are signed on the server by one operator account:
-`HEDERA_ACCOUNT_ID` and `HEDERA_PRIVATE_KEY` in `.env.local`.
+Two kinds of action, two signers (raised in Hedera's review: keep the
+operator on the backend, let users sign in the frontend):
 
-- The operator is the treasury of the tokens it creates and holds their
-  supply key (so the mint route works). No admin key is set unless server
-  code passes one. The operator sends every transfer.
-- The server modules (`src/lib/hedera/*`) start with `import 'server-only'`,
-  so a client component that imports them fails the build. The key never
-  reaches the browser.
+- **Admin actions — create a token, mint, distribute from the treasury —**
+  are signed on the server by the operator account (`HEDERA_ACCOUNT_ID` /
+  `HEDERA_PRIVATE_KEY`). The operator is the treasury and holds the supply
+  key. These routes require `Authorization: Bearer $ADMIN_API_TOKEN`
+  (`ADMIN_API_TOKEN` is a server-only env var); with it unset the route
+  refuses with a clear error, and there is **no default token, ever**.
+- **User actions — a user sending their own tokens, associating a token —**
+  are built and signed by the **user's own wallet** in the browser, through
+  Hedera WalletConnect (`DAppConnector`). The operator never signs for a
+  user. Transactions are built with `@hiero-ledger/sdk`, frozen with the
+  user as payer and explicit node account ids, and handed to the wallet to
+  sign and submit, so the wallet signs exactly what will be sent.
+- The server modules (`src/lib/hedera/*`) that use the operator key start
+  with `import 'server-only'`, so a client component that imports them fails
+  the build. The operator key never reaches the browser. The wallet service
+  (`src/lib/hedera/wallet-service.ts`) is browser code and holds no key.
 - The Hedera client is created on first use, not at import time, so
   `next build` works without credentials.
-- A connected wallet (from `add wallet`) is only displayed and used to
-  pre-fill a transfer recipient. It never signs or sends.
 
 ## Environment variables
 
@@ -36,7 +44,9 @@ Set these on the server (e.g. `.env.local`). Never prefix them with
 | `HEDERA_PRIVATE_KEY` | yes | DER-encoded (starts with `302`), or a raw hex ECDSA key. |
 | `HEDERA_NETWORK` | no | `testnet` (default) or `mainnet`. |
 | `HEDERA_MIRROR_NODE_URL` | no | Overrides the mirror node used by the client. |
-| `NEXT_PUBLIC_HEDERA_NETWORK` | no | Only used by `TransactionStatus` to build HashScan links; set to `mainnet` for mainnet links. It holds no secret. |
+| `ADMIN_API_TOKEN` | for admin routes | Server-only shared secret. The token API routes (`create`, `mint`, `transfer`) require `Authorization: Bearer $ADMIN_API_TOKEN`; unset, they refuse. Never prefix with `NEXT_PUBLIC_`. No default. |
+| `NEXT_PUBLIC_HEDERA_NETWORK` | no | Public. `testnet` (default) or `mainnet`; used for HashScan links and by the wallet to pick the network. Holds no secret. |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | for `wallet` | Public by design (ships to the browser). A free WalletConnect/Reown project id from https://cloud.reown.com. The wallet service throws a clear error if it is missing. |
 
 Without the two required variables, the first route call fails with:
 
@@ -62,14 +72,19 @@ Packages: `@hiero-ledger/sdk` (~2.90.0, the version APIX is tested with), `serve
 | `src/components/hedera/{Button,Card,Input}.tsx` | UI primitives. |
 | `src/types/hedera.ts` | Shared types. |
 
-Routes (amounts in the token's smallest unit):
+Routes (amounts in the token's smallest unit). `create`, `mint` and
+`transfer` are **admin** routes: they sign with the operator key, so they
+require `Authorization: Bearer $ADMIN_API_TOKEN` and refuse when
+`ADMIN_API_TOKEN` is unset (see [Signing model](#signing-model)). A user
+sending their own tokens does it from their wallet (`add wallet`), not
+through `transfer`. `info` is a public read.
 
 | Route | Body / query | Hedera transaction |
 |---|---|---|
-| `POST /api/tokens/create` | `name` (2-50 chars), `symbol` (2-6 uppercase letters), optional `decimals`, `initialSupply`, `maxSupply` | TokenCreateTransaction. The supply is INFINITE unless `maxSupply` is given. |
+| `POST /api/tokens/create` (admin) | `name` (2-50 chars), `symbol` (2-6 uppercase letters), optional `decimals`, `initialSupply`, `maxSupply` | TokenCreateTransaction. The supply is INFINITE unless `maxSupply` is given. |
 | `GET /api/tokens/info` | `tokenId` | TokenInfoQuery |
-| `POST /api/tokens/mint` | `tokenId`, `amount` | TokenMintTransaction |
-| `POST /api/tokens/transfer` | `tokenId`, `toAccountId`, `amount` | TransferTransaction from the operator. The recipient must be associated with the token or have a free automatic association slot. |
+| `POST /api/tokens/mint` (admin) | `tokenId`, `amount` | TokenMintTransaction |
+| `POST /api/tokens/transfer` (admin) | `tokenId`, `toAccountId`, `amount` | TransferTransaction from the operator treasury (admin distribution, not a user send). The recipient must be associated with the token or have a free automatic association slot. |
 
 Invalid input returns HTTP 400 with an `error` message; Hedera failures
 return HTTP 500 with `error` and `details`.
@@ -111,17 +126,22 @@ back on testnet ([evidence](TESTNET_PROOF.md#3-generated-apps-nextjs)).
 
 ## wallet
 
-Packages: `@hiero-ledger/sdk`. Browser-only code.
+Packages: `@hiero-ledger/sdk`, `@hashgraph/hedera-wallet-connect`
+(DAppConnector). Browser-only code. Needs
+`NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (a free project id from
+https://cloud.reown.com; public, no secret).
 
 | File | Purpose |
 |---|---|
-| `src/lib/hedera/wallet-service.ts` | `walletService` with HashPack and Blade adapters (their browser extensions, via `window`). These are the only working providers. |
-| `src/hooks/useWallet.ts` | Connection state for React. |
-| `src/components/ConnectWallet.tsx` | A "connect your wallet" button and account display. |
+| `src/lib/hedera/wallet-service.ts` | Hedera WalletConnect service (`DAppConnector`): `connectWallet` / `disconnectWallet`, and the user actions `associateToken` and `sendTokens`. Transactions are built with `@hiero-ledger/sdk`, frozen with the user as payer, serialized and submitted by the user's own wallet. No operator key, no `window.hashpack`/`window.bladeWallet` injection. |
+| `src/hooks/useWallet.ts` | React connection state plus `connect`, `disconnect`, `associate` and `send`. |
+| `src/components/ConnectWallet.tsx` | A "Connect Wallet" button (the WalletConnect modal lists every compatible wallet — HashPack, Kabila, Blade, …) and the connected-account display. |
 
-WalletConnect is not implemented in the generated code. On React/Vite
-projects, `wallet` is the only integration allowed, and it is experimental.
-The browser wallet flow has not been tested end to end on testnet.
+Any WalletConnect-compatible Hedera wallet works; the wallet signs and
+submits the user's own transactions. The admin token routes stay on the
+server (see [Signing model](#signing-model)). The user-signed wallet flow
+needs a real wallet and cannot be automated — see
+[TESTNET_PROOF.md](TESTNET_PROOF.md) for the manual steps.
 
 ## account
 

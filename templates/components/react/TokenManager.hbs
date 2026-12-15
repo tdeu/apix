@@ -1,19 +1,22 @@
 {{!-- META: {"name": "Token Manager Component", "description": "React component for comprehensive token management", "language": "typescript"} --}}
 'use client';
 
-{{#ifLanguage language "typescript"}}import React, { useState, useCallback, useEffect } from 'react';
+{{#ifLanguage language "typescript"}}import React, { useState, useCallback } from 'react';
 import { useWallet } from '{{importFrom "use-wallet"}}';
 import { useTokens } from '{{importFrom "use-tokens"}}';
-import { CreateTokenParams, MintTokenParams, TransferTokenParams, TokenInfo } from '{{importFrom "hedera-types"}}';
+import { CreateTokenParams, MintTokenParams, TokenInfo } from '{{importFrom "hedera-types"}}';
 import { TransactionStatus } from '{{importFrom "transaction-status"}}';
 import { Button } from '{{importFrom "ui-button"}}';
 import { Input } from '{{importFrom "ui-input"}}';
 import { Card } from '{{importFrom "ui-card"}}';
 
-// Signing model: every operation below is signed on the server by the
-// operator account (HEDERA_ACCOUNT_ID). It is the token treasury, holds the
-// supply key and sends every transfer. The connected wallet is only shown and
-// pre-fills the transfer recipient; its account is never sent as a signer or sender.
+// Signing model (APIX-53):
+//   User actions — sending your own tokens, associating a token — are built and
+//   signed by YOUR connected wallet (useWallet.send / useWallet.associate),
+//   submitted through WalletConnect. The operator key never signs for a user.
+//   Admin actions — create and mint — call server routes that sign with the
+//   operator key and require `Authorization: Bearer $ADMIN_API_TOKEN`. They are
+//   not meant for end users and return 401/503 without that server-only token.
 
 interface TokenManagerProps {
   onTokenCreated?: (token: TokenInfo) => void;
@@ -32,7 +35,6 @@ export const TokenManager: React.FC<TokenManagerProps> = ({
   const { 
     createToken, 
     mintToken, 
-    transferToken, 
     getTokenInfo, 
     isLoading, 
     error 
@@ -67,13 +69,6 @@ export const TokenManager: React.FC<TokenManagerProps> = ({
   // Info Token Form State
   const [infoTokenId, setInfoTokenId] = useState(initialTokenId);
 
-  // Pre-fill the transfer recipient with the connected wallet
-  useEffect(() => {
-    if (wallet.accountId) {
-      setTransferForm(prev => (prev.toAccountId ? prev : { ...prev, toAccountId: wallet.accountId! }));
-    }
-  }, [wallet.accountId]);
-
   const handleCreateToken = useCallback(async () => {
     try {
       // The operator account is the treasury (set on the server)
@@ -104,16 +99,24 @@ export const TokenManager: React.FC<TokenManagerProps> = ({
 
   const handleTransferToken = useCallback(async () => {
     try {
-      // Sent from the operator account; the recipient may be the connected wallet
-      const params: TransferTokenParams = { ...transferForm };
-
-      const result = await transferToken(params);
-      setLastTransaction(result);
-      onTokenTransferred?.(result);
+      // The connected user signs and submits this transfer with their OWN wallet
+      // (no operator key involved). They must have the token associated first.
+      await wallet.send(transferForm.tokenId, transferForm.toAccountId, transferForm.amount);
+      setLastTransaction({ status: 'submitted', via: 'wallet' });
+      onTokenTransferred?.({ success: true });
     } catch (err) {
       console.error('Transfer token error:', err);
     }
-  }, [transferForm, transferToken, onTokenTransferred]);
+  }, [transferForm, wallet, onTokenTransferred]);
+
+  const handleAssociateToken = useCallback(async () => {
+    try {
+      // The connected user associates the token with their own account (they sign it).
+      await wallet.associate(transferForm.tokenId);
+    } catch (err) {
+      console.error('Associate token error:', err);
+    }
+  }, [transferForm.tokenId, wallet]);
 
   const handleGetTokenInfo = useCallback(async () => {
     try {
@@ -135,8 +138,8 @@ export const TokenManager: React.FC<TokenManagerProps> = ({
     <div className="token-manager space-y-6">
       <p className="text-center text-sm text-gray-600">
         {wallet.accountId
-          ? `Connected wallet: ${wallet.accountId} (transfer recipient; the server's operator account signs)`
-          : 'No wallet connected. Operations are signed by the server\'s operator account.'}
+          ? `Connected wallet: ${wallet.accountId} — you sign your own sends and associations`
+          : 'No wallet connected. Connect a wallet to send or associate tokens yourself; create and mint are admin-only server actions.'}
       </p>
       <div className="flex justify-center">
         <div className="bg-gray-100 rounded-lg p-1 flex">
@@ -251,7 +254,11 @@ export const TokenManager: React.FC<TokenManagerProps> = ({
       {/* Transfer Token Tab */}
       {activeTab === 'transfer' && (
         <Card>
-          <h3 className="text-lg font-semibold mb-4">Transfer Tokens</h3>
+          <h3 className="text-lg font-semibold mb-4">Send Tokens (signed by your wallet)</h3>
+          <p className="text-sm text-gray-600 mb-4">
+            You sign and submit these with your own connected wallet — the server never signs for you.
+            Associate the token with your account once before you can receive or send it.
+          </p>
           <div className="space-y-4">
             <Input
               label="Token ID"
@@ -268,20 +275,30 @@ export const TokenManager: React.FC<TokenManagerProps> = ({
               required
             />
             <Input
-              label="Amount to Transfer"
+              label="Amount to Send"
               type="number"
               min="1"
               value={transferForm.amount}
               onChange={(e) => setTransferForm(prev => ({ ...prev, amount: parseInt(e.target.value) }))}
               required
             />
-            <Button 
-              onClick={handleTransferToken}
-              disabled={isLoading || !transferForm.tokenId || !transferForm.toAccountId || transferForm.amount <= 0}
+            <Button
+              onClick={handleAssociateToken}
+              disabled={wallet.isBusy || !wallet.isConnected || !transferForm.tokenId}
               className="w-full"
             >
-              {isLoading ? 'Transferring Tokens...' : 'Transfer Tokens'}
+              {wallet.isBusy ? 'Working…' : 'Associate Token (your wallet)'}
             </Button>
+            <Button
+              onClick={handleTransferToken}
+              disabled={wallet.isBusy || !wallet.isConnected || !transferForm.tokenId || !transferForm.toAccountId || transferForm.amount <= 0}
+              className="w-full"
+            >
+              {wallet.isBusy ? 'Submitting…' : 'Send Tokens (your wallet)'}
+            </Button>
+            {!wallet.isConnected && (
+              <p className="text-sm text-amber-600">Connect your wallet to send or associate tokens.</p>
+            )}
           </div>
         </Card>
       )}
@@ -351,7 +368,6 @@ export const TokenManager = ({
   const { 
     createToken, 
     mintToken, 
-    transferToken, 
     getTokenInfo, 
     isLoading, 
     error 
