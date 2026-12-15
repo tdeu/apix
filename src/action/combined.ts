@@ -2,28 +2,34 @@
 //
 // One sticky PR comment covering all three production checks — scan, map
 // validate, and chain check — and the single verdict that gates the merge.
-// The mirror node being unreachable fails the check (fail closed in CI).
+// The counts and the pass/fail come from the same functions as `apix verify`
+// (src/verify/steps.ts); this file only adds the reasons and renders them.
+// Whatever the chain could not read fails the check (fail closed in CI).
 
-import { ScanResult, Finding } from '../scan/types';
-import { MapValidateResult } from '../map';
-import { CheckOutcome } from '../check';
+import { ScanResult, ScanSummary } from '../scan/types';
 import { NetworkName } from '../chain/adapter';
+import { MapStep, CheckStep, ZERO, mapSummary, chainSummary, chainUnreadable, tally, exitCodeFor } from '../verify/steps';
 import { findingsTable, ICON } from './comment';
 
 export const CI_MARKER = '<!-- apix-ci -->';
 
+/**
+ * Does CI count the "no production map" warning that `apix verify` reports?
+ * Not yet: with fail-on: warning it would start failing PRs on every repo that
+ * has no apix.yaml. This is the one place CI and `apix verify` still differ
+ * (an open decision, APIX-85).
+ */
+export const CI_COUNTS_MISSING_MAP = false;
+
 export interface CheckRun {
   network: NetworkName;
-  /** Present when the check ran (even if it found the map invalid) */
-  outcome?: CheckOutcome;
-  /** Present when the check itself threw (e.g. DNS failure before any read) */
-  error?: string;
+  step: CheckStep;
 }
 
 export interface Combined {
   scan: ScanResult | { error: string };
-  mapPresent: boolean;
-  map?: MapValidateResult;
+  map: MapStep;
+  /** One per network checked; empty when the map is missing or invalid */
   checks: CheckRun[];
   failOn: 'blocker' | 'warning';
 }
@@ -38,56 +44,40 @@ function scanRan(scan: Combined['scan']): scan is ScanResult {
   return 'findings' in scan;
 }
 
-/** Was any chain read impossible (mirror unreachable / errored)? Fail closed. */
-function mirrorUnreachable(run: CheckRun): string | null {
-  if (run.error) return `the mirror node could not be reached for ${run.network} (${run.error})`;
-  if (run.outcome?.kind === 'checked' && run.outcome.result.reads.failed > 0) {
-    return `${run.outcome.result.reads.failed} ${run.network} mirror read${run.outcome.result.reads.failed === 1 ? '' : 's'} failed`;
-  }
-  return null;
+/** The counts CI gates on, per step: the same as `apix verify` (see CI_COUNTS_MISSING_MAP). */
+export function combinedCounts(c: Combined): { code: ScanSummary; map: ScanSummary; chains: ScanSummary[] } {
+  return {
+    code: scanRan(c.scan) ? c.scan.summary : ZERO,
+    map: c.map.present || CI_COUNTS_MISSING_MAP ? mapSummary(c.map) : ZERO,
+    chains: c.checks.map(run => chainSummary(run.step)),
+  };
 }
 
 export function combinedVerdict(c: Combined): Verdict {
-  const reasons: string[] = [];
-  const totals = { blocker: 0, warning: 0 };
   const strict = c.failOn === 'warning';
-  const count = (blocker: number, warning: number) => { totals.blocker += blocker; totals.warning += warning; };
+  const counts = combinedCounts(c);
+  const { summary } = tally(counts.code, counts.map, counts.chains);
+  const mapInvalid = c.map.present && !c.map.result.valid;
+  // A scan that could not run fails CI (verify would have stopped with exit 2).
+  const failing = !scanRan(c.scan) || exitCodeFor(summary, mapInvalid, strict) !== 0;
 
-  // Scan
-  if (!scanRan(c.scan)) {
-    reasons.push(`the scan could not run: ${c.scan.error}`);
-  } else {
-    count(c.scan.summary.blocker, c.scan.summary.warning);
-    if (c.scan.summary.blocker > 0) reasons.push(`${c.scan.summary.blocker} scan blocker(s)`);
-    else if (strict && c.scan.summary.warning > 0) reasons.push(`${c.scan.summary.warning} scan warning(s)`);
-  }
+  // Reasons: why it fails, per step. They only explain the verdict above.
+  const reasons: string[] = [];
+  const explain = (s: ScanSummary, what: string) => {
+    if (s.blocker > 0) reasons.push(`${s.blocker} ${what} blocker(s)`);
+    else if (strict && s.warning > 0) reasons.push(`${s.warning} ${what} warning(s)`);
+  };
+  if (!scanRan(c.scan)) reasons.push(`the scan could not run: ${c.scan.error}`);
+  else explain(counts.code, 'scan');
+  if (mapInvalid && c.map.present) reasons.push(`apix.yaml is not valid (${c.map.result.errors.length} problem(s))`);
+  else explain(counts.map, 'map');
+  c.checks.forEach((run, i) => {
+    const unreadable = chainUnreadable(run.step, run.network);
+    if (unreadable) reasons.push(unreadable);
+    else explain(counts.chains[i], `${run.network} chain`);
+  });
 
-  // Map
-  if (c.mapPresent && c.map) {
-    if (!c.map.valid) {
-      reasons.push(`apix.yaml is not valid (${c.map.errors.length} problem(s))`);
-    } else {
-      count(c.map.summary.blocker, c.map.summary.warning);
-      if (c.map.summary.blocker > 0) reasons.push(`${c.map.summary.blocker} map blocker(s)`);
-      else if (strict && c.map.summary.warning > 0) reasons.push(`${c.map.summary.warning} map warning(s)`);
-    }
-  }
-
-  // Chain checks
-  for (const run of c.checks) {
-    const unreachable = mirrorUnreachable(run);
-    if (unreachable) { reasons.push(unreachable); continue; }
-    if (run.outcome?.kind === 'checked') {
-      const { summary } = run.outcome.result;
-      count(summary.blocker, summary.warning);
-      if (summary.blocker > 0) reasons.push(`${summary.blocker} ${run.network} chain blocker(s)`);
-      else if (strict && summary.warning > 0) reasons.push(`${summary.warning} ${run.network} chain warning(s)`);
-    } else if (run.outcome?.kind === 'invalid-map') {
-      reasons.push(`apix.yaml is not valid, so the ${run.network} chain check did not run`);
-    }
-  }
-
-  return { code: reasons.length > 0 ? 1 : 0, reasons, totals };
+  return { code: failing ? 1 : 0, reasons, totals: { blocker: summary.blocker, warning: summary.warning } };
 }
 
 // --- comment rendering ---
@@ -103,23 +93,26 @@ function scanSection(scan: Combined['scan']): string[] {
 
 function mapSection(c: Combined): string[] {
   const lines = ['#### 🗺️ Production map — `apix.yaml`', ''];
-  if (!c.mapPresent || !c.map) return [...lines, 'No `apix.yaml` in the scanned directory: the map and chain checks were skipped.'];
-  if (!c.map.valid) {
-    lines.push(`⚠️ The map is not valid (${c.map.errors.length} problem(s)); the chain check was skipped until it is fixed.`, '');
-    for (const e of c.map.errors.slice(0, 15)) lines.push(`- ${e.message}${e.line ? ` (\`apix.yaml:${e.line}\`)` : ''}`);
+  if (!c.map.present) return [...lines, 'No `apix.yaml` in the scanned directory: the map and chain checks were skipped.'];
+  const map = c.map.result;
+  if (!map.valid) {
+    lines.push(`⚠️ The map is not valid (${map.errors.length} problem(s)); the chain check was skipped until it is fixed.`, '');
+    for (const e of map.errors.slice(0, 15)) lines.push(`- ${e.message}${e.line ? ` (\`apix.yaml:${e.line}\`)` : ''}`);
     return lines;
   }
-  if (c.map.findings.length === 0) lines.push('Valid, no authority problems. ✅');
-  else lines.push(`Valid. ${c.map.summary.blocker} blocker(s), ${c.map.summary.warning} warning(s).`, '', ...findingsTable(c.map.findings));
+  if (map.findings.length === 0) lines.push('Valid, no authority problems. ✅');
+  else lines.push(`Valid. ${map.summary.blocker} blocker(s), ${map.summary.warning} warning(s).`, '', ...findingsTable(map.findings));
   return lines;
 }
 
 function checkSection(run: CheckRun): string[] {
   const lines = [`#### ⛓️ Chain check — ${run.network}`, ''];
-  const unreachable = mirrorUnreachable(run);
-  if (unreachable) return [...lines, `⚠️ **Failing closed:** ${unreachable}. The map could not be verified against the chain, so this check fails. Re-run when the mirror node is reachable.`];
-  if (run.outcome?.kind !== 'checked') return [...lines, 'The map is not valid, so nothing was checked against the chain.'];
-  const { result } = run.outcome;
+  const { step } = run;
+  if (!step.ran) return [...lines, `Skipped: ${step.skipped}.`];
+  const unreadable = chainUnreadable(step, run.network);
+  if (unreadable) return [...lines, `⚠️ **Failing closed:** ${unreadable}. The map could not be verified against the chain, so this check fails. Re-run when the mirror node is reachable.`];
+  if ('error' in step || step.outcome.kind !== 'checked') return [...lines, 'The map is not valid, so nothing was checked against the chain.'];
+  const { result } = step.outcome;
   const coverage = `${result.checked.tokens} token(s), ${result.checked.contracts} contract(s)`;
   if (result.notOnNetwork.length) lines.push(`<sub>Not on ${run.network}: ${result.notOnNetwork.join(', ')}.</sub>`, '');
   if (result.findings.length === 0) lines.push(`The chain matches the map (${coverage}). ✅`);

@@ -1,10 +1,11 @@
 // src/action/run.ts
 //
-// The entry the GitHub Action calls: runs scan + map validate + check (per
-// requested network), posts ONE sticky comment covering all three, writes the
-// gate outputs, and exits 0/1. Blockers from any of the three fail the check;
-// an unreachable mirror node fails closed. Posting the comment never changes
-// the verdict (reporting must not hide or invent a failure).
+// The entry the GitHub Action calls: runs the same scan, map and chain steps
+// as `apix verify` (src/verify/steps.ts), the chain step once per requested
+// network, posts ONE sticky comment covering all three, writes the gate
+// outputs, and exits 0/1. Blockers from any of the three fail the check;
+// whatever the chain could not read fails closed. Posting the comment never
+// changes the verdict (reporting must not hide or invent a failure).
 //
 //   node dist/action/run.js [combined-output.json]
 //
@@ -12,49 +13,49 @@
 // (blocker|warning), APIX_SARIF (scan SARIF path), APIX_COMMENT (true|false).
 
 import * as fs from 'fs';
-import { runScan } from '../scan';
 import { toSarif } from '../scan/sarif';
-import { validateMap } from '../map';
-import { findMapFile } from '../map/parse';
-import { runCheck, CheckOutcome } from '../check';
-import { NetworkName } from '../chain/adapter';
+import { ChainAdapter, NetworkName } from '../chain/adapter';
 import { maskSecrets } from '../utils/secrets';
+import { scanStep, mapStep, chainStep } from '../verify/steps';
 import { upsertComment } from './comment';
 import { Combined, CheckRun, CI_MARKER, combinedVerdict, renderCombinedComment } from './combined';
 
-function parseNetworks(raw: string | undefined): string[] {
-  return (raw ?? 'testnet').split(',').map(s => s.trim()).filter(Boolean);
+/** The `networks` input. Like `apix verify --network`, anything but testnet/mainnet is refused before anything runs. */
+export function parseNetworks(raw: string | undefined): NetworkName[] {
+  const names = (raw ?? 'testnet').split(',').map(s => s.trim()).filter(Boolean);
+  for (const name of names) {
+    if (name !== 'testnet' && name !== 'mainnet') throw new Error(`the networks input must list "testnet" and/or "mainnet", not "${name}".`);
+  }
+  return names as NetworkName[];
 }
 
-export async function buildCombined(dir: string, networks: string[], failOn: 'blocker' | 'warning', sarifPath?: string): Promise<Combined> {
+export interface BuildOptions {
+  sarifPath?: string;
+  /** Injected for tests (recorded chain responses); the Action uses the real mirror node */
+  adapter?: (network: NetworkName) => ChainAdapter;
+}
+
+export async function buildCombined(dir: string, networks: NetworkName[], failOn: 'blocker' | 'warning', options: BuildOptions = {}): Promise<Combined> {
+  // Scan once, whatever the number of networks. A scan that cannot run is reported, not thrown.
   let scan: Combined['scan'];
   try {
-    scan = runScan(dir);
-    if (sarifPath && 'findings' in scan) fs.writeFileSync(sarifPath, JSON.stringify(toSarif(scan, 'action'), null, 2) + '\n');
+    scan = scanStep(dir);
+    if (options.sarifPath) fs.writeFileSync(options.sarifPath, JSON.stringify(toSarif(scan, 'action'), null, 2) + '\n');
   } catch (error) {
     scan = { error: maskSecrets((error as Error).message) };
   }
 
-  const mapPresent = findMapFile(dir) !== null;
-  const map = mapPresent ? validateMap(dir) : undefined;
+  const map = mapStep(dir);
 
+  // Chain sections only when the map is valid (the comment's map section explains the rest).
   const checks: CheckRun[] = [];
-  if (map?.valid) {
+  if (map.valid) {
     for (const network of networks) {
-      if (network !== 'testnet' && network !== 'mainnet') {
-        checks.push({ network: network as NetworkName, error: `"${network}" is not testnet or mainnet` });
-        continue;
-      }
-      try {
-        const outcome: CheckOutcome = await runCheck(dir, network);
-        checks.push({ network, outcome });
-      } catch (error) {
-        checks.push({ network, error: maskSecrets((error as Error).message) });
-      }
+      checks.push({ network, step: await chainStep(dir, map, network, options.adapter?.(network)) });
     }
   }
 
-  return { scan, mapPresent, map, checks, failOn };
+  return { scan, map: map.step, checks, failOn };
 }
 
 async function main(): Promise<void> {
@@ -64,7 +65,7 @@ async function main(): Promise<void> {
   const sarifPath = process.env.APIX_SARIF || undefined;
   const outFile = process.argv[2];
 
-  const combined = await buildCombined(dir, networks, failOn, sarifPath);
+  const combined = await buildCombined(dir, networks, failOn, { sarifPath });
   const verdict = combinedVerdict(combined);
   const body = renderCombinedComment(combined, verdict);
 

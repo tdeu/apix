@@ -10,7 +10,7 @@ inputs:
     description: Directory to check, relative to the repository root
     default: '.'
   networks:
-    description: "Comma-separated networks for apix check when apix.yaml exists (e.g. 'testnet' or 'testnet,mainnet'). mainnet only runs when listed."
+    description: "Comma-separated networks for apix check when apix.yaml exists (e.g. 'testnet' or 'testnet,mainnet'). mainnet only runs when listed; a network the map does not declare is skipped; anything but testnet/mainnet fails the job."
     default: testnet
   fail-on:
     description: "blocker (default) or warning: the level that fails the check"
