@@ -2,8 +2,39 @@
 
 ## Unreleased
 
+### Added
+
+- `apix scan` has two rules about **who signs a transaction** (raised in Hedera's
+  review: keep the operator on the backend, let users sign in the frontend). Both
+  only look at Next.js server routes (`app/**/route.ts`, `pages/api/**`), never at
+  client code or scripts:
+  - `hedera/operator-signs-for-user` — a route that transfers or associates tokens
+    for an account taken from the request, signed with the operator key. A blocker
+    when the sender account comes straight from the request body, a warning
+    otherwise. The user's own wallet should sign these.
+  - `hedera/unprotected-operator-route` — a route that creates a token, mints, or
+    transfers from the treasury with the operator key and no visible access check
+    (an `Authorization`/`Bearer` or session check, or a middleware matcher covering
+    the route). A blocker when it mints or moves treasury assets with no middleware
+    present, a warning otherwise. Anyone who can reach the URL can spend the
+    operator's authority.
+
 ### Changed
 
+- Topics created by APIX and by generated apps now have a submit key by
+  default; an open topic is an explicit opt-out. (APIX-92)
+  - Generated apps (`apix add consensus`): `consensusManager.createTopic` and
+    `POST /api/consensus/topics` set the operator's public key as submit key
+    unless `openSubmit: true` is passed. The old opt-in `restrictSubmit` is
+    gone and is ignored if sent.
+  - APIX's library: `hedera-operations.createTopic` sets the operator's key as
+    submit key unless `openSubmit: true`. The old `submitKey` option is
+    removed.
+  - Submitting messages needs nothing new: the operator signs every message,
+    and its key is the submit key.
+- `docs/MAINNET_PROOF.md` records that the mainnet proof topic `0.0.10917504`
+  has no admin key and no submit key, so anyone can post to it. It is a proof
+  artifact only and must never be reused for verification records.
 - The GitHub Action now computes its verdict with the same scan, map, chain
   and totals code as `apix verify` (APIX-85), so CI and the CLI cannot
   disagree. Visible effects:
@@ -25,7 +56,6 @@
   counts as a chain blocker, so the result is "not verified" rather than
   "verified": whatever cannot be read is a blocker, never a pass. The error
   of a chain check that could not run is now masked like other output.
-
 ## 2.3.0 (2026-12-02)
 
 2.3.0 is the first stable release of what the 2.3.0 betas shipped: `scan`, the

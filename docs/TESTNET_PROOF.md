@@ -75,6 +75,39 @@ Token Information:
 
 ## 3. Generated apps (Next.js)
 
+> **Signing model change (APIX-53, 2026-12-02).** The token routes
+> (`create`, `mint`, `transfer`) are now **admin** routes: operator-signed and
+> gated by `Authorization: Bearer $ADMIN_API_TOKEN` (a server-only env var;
+> they refuse with no default). The route rows below predate the gate — the
+> same calls now require that header, and `transfer` is an admin distribution
+> from the treasury, not a user send. **User** actions (a user sending their
+> own tokens, associating a token) are now signed by the user's own wallet
+> through Hedera WalletConnect (`DAppConnector`), not by the operator.
+>
+> **What is proven automatically vs. what needs a manual wallet test:**
+>
+> - **Proven automatically (admin / operator path).** The operator-signed
+>   create / mint / transfer / HCS / contract path is exercised end to end on
+>   testnet and mirror-verified — by APIX's `hedera-operations` library
+>   (section 1), the CLI (section 2), and the generated routes (the table
+>   below). PR 2 (APIX-53) does not change that signing path; it only adds a
+>   `Bearer $ADMIN_API_TOKEN` gate in front of the routes. `npm run
+>   proof:testnet` re-runs this path.
+> - **Needs a manual wallet test (cannot be automated).** The new
+>   user-signed path needs a real wallet holding a key, so it cannot run in
+>   CI or an unattended script. Do not fake it. Manual steps:
+>   1. `apix add hts && apix add wallet` into a fresh Next.js app.
+>   2. Set `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` (free from
+>      https://cloud.reown.com) and `NEXT_PUBLIC_HEDERA_NETWORK=testnet`.
+>   3. `npm run dev`, open the app, click **Connect Wallet**, approve in a
+>      Hedera wallet (HashPack/Kabila/Blade) holding a testnet account.
+>   4. In the TokenManager "Send Tokens" tab: **Associate Token**, approve in
+>      the wallet; then **Send Tokens** to another account, approve in the
+>      wallet. Confirm on HashScan that the **payer and signer is the user's
+>      account, not the operator**.
+>   5. Confirm the operator key is never used: the admin routes return
+>      401/503 without `ADMIN_API_TOKEN`.
+
 Scaffold: `create-next-app@16.3.6 --ts --app --eslint --tailwind --src-dir`
 (the e2e harness settings), Next.js 16.3.6. Each app ran `apix add …` with
 no Hedera keys in the environment. Only `HEDERA_NETWORK`,
@@ -242,7 +275,9 @@ a topic message.
 
 ## Not covered
 
-- WalletConnect and the browser wallet flow (no project ID configured; the
-  wallet UI was not exercised).
+- The user-signed wallet flow (associate / send via WalletConnect
+  `DAppConnector`) is **not automated** — it needs a real wallet with a key.
+  See the manual steps under section 3. The operator/admin path it replaces
+  for user actions stays proven automatically.
 - OpenAI: unverified, because no OpenAI key was available.
 - Mainnet: never touched.

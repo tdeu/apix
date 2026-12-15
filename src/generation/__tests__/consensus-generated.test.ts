@@ -46,6 +46,7 @@ describe('generated consensus-operations', () => {
       createTopic(params: unknown): Promise<unknown>;
     };
     ConsensusInputError: new (...args: unknown[]) => Error;
+    ConsensusManager: new (client?: unknown) => { createTopic(params?: unknown): Promise<{ topicId: string }> };
   };
   const savedEnv = { id: process.env.HEDERA_ACCOUNT_ID, key: process.env.HEDERA_PRIVATE_KEY, mirror: process.env.HEDERA_MIRROR_NODE_URL };
 
@@ -105,6 +106,48 @@ describe('generated consensus-operations', () => {
 
   it('rejects a memo over 100 bytes', async () => {
     await expect(mod.consensusManager.createTopic({ memo: 'm'.repeat(101) })).rejects.toThrow(/Memo exceeds 100 bytes/);
+  });
+
+  describe('createTopic submit key (no network: execute() is faked)', () => {
+    // The SDK instance the generated module loaded
+    const sdk = () => jest.requireActual(path.join(root, 'node_modules', '@hiero-ledger', 'sdk'));
+    const operatorKey = PrivateKey.generateED25519();
+
+    async function createWith(params: unknown): Promise<any> {
+      const { Client, TopicCreateTransaction, TopicId, TransactionId } = sdk();
+      let built: any;
+      const execute = jest.spyOn(TopicCreateTransaction.prototype, 'execute').mockImplementation(async function (this: any) {
+        built = this;
+        return {
+          transactionId: TransactionId.fromString('0.0.1234@1700000000.000000001'),
+          getReceipt: async () => ({ topicId: TopicId.fromString('0.0.77') }),
+        };
+      });
+      const client = Client.forTestnet().setOperator('0.0.1234', operatorKey.toStringDer());
+      try {
+        const result = await new mod.ConsensusManager(client).createTopic(params);
+        expect(result.topicId).toBe('0.0.77');
+        return built;
+      } finally {
+        execute.mockRestore();
+        client.close();
+      }
+    }
+
+    it('sets the signing operator key as submit key by default', async () => {
+      const built = await createWith({ memo: 'm' });
+      expect(built.getSubmitKey()?.toString()).toBe(operatorKey.publicKey.toString());
+    });
+
+    it('creates an open topic only with openSubmit: true', async () => {
+      const built = await createWith({ memo: 'm', openSubmit: true });
+      expect(built.getSubmitKey()).toBeNull();
+    });
+
+    it('ignores the old restrictSubmit flag: still a submit key', async () => {
+      const built = await createWith({ restrictSubmit: false });
+      expect(built.getSubmitKey()?.toString()).toBe(operatorKey.publicKey.toString());
+    });
   });
 
   it('accepts a message of exactly 1024 bytes, then needs credentials to send it', async () => {

@@ -132,6 +132,32 @@ describe('hedera-operations (SDK path)', () => {
       expect((await service.createTopic({ memo: 'm' })).success).toBe(false);
     });
 
+    it('createTopic sets the operator key as submit key by default', async () => {
+      const tx = fakeExecute(TopicCreateTransaction.prototype, { topicId: TopicId.fromString('0.0.77') });
+      const result = await service.createTopic({ memo: 'm' });
+
+      expect(result.details.submitKey).toBe(true);
+      const built = tx.built() as TopicCreateTransaction;
+      expect(built.getSubmitKey()?.toString()).toBe(operatorKey.publicKey.toString());
+      expect(built.getAdminKey()).toBeNull();
+    });
+
+    it('createTopic with openSubmit: true creates an open topic (no submit key)', async () => {
+      const tx = fakeExecute(TopicCreateTransaction.prototype, { topicId: TopicId.fromString('0.0.77') });
+      const result = await service.createTopic({ memo: 'm', openSubmit: true });
+
+      expect(result.details.submitKey).toBe(false);
+      expect((tx.built() as TopicCreateTransaction).getSubmitKey()).toBeNull();
+    });
+
+    it('submitTopicMessage is signed by the operator alone (the default submit key)', async () => {
+      const tx = fakeExecute(TopicMessageSubmitTransaction.prototype, { topicSequenceNumber: { toString: () => '1' } });
+      await service.submitTopicMessage({ topicId: '0.0.77', message: 'hi' });
+      // Not frozen or signed by hand: execute() adds only the client operator's
+      // signature, which is the key createTopic sets as submit key
+      expect((tx.built() as TopicMessageSubmitTransaction).isFrozen()).toBe(false);
+    });
+
     it('submitTopicMessage needs a sequence number', async () => {
       fakeExecute(TopicMessageSubmitTransaction.prototype, { topicSequenceNumber: { toString: () => '3' } });
       const ok = await service.submitTopicMessage({ topicId: '0.0.77', message: 'hi' });
