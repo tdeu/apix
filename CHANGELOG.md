@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The GitHub Action now computes its verdict with the same scan, map, chain
+  and totals code as `apix verify` (APIX-85), so CI and the CLI cannot
+  disagree. Visible effects:
+  - The `blockers` output now counts a chain check that could not run
+    (e.g. an unreachable mirror node) as one blocker, as `apix verify` does
+    (it was 0, although the check already failed). When some mirror reads
+    fail, that network's findings are now counted in `blockers`/`warnings`
+    too (they were left out).
+  - A network listed in `networks` that `apix.yaml` does not declare is
+    shown as skipped, as in `apix verify`, instead of an empty chain check.
+  - A value in `networks` other than `testnet`/`mainnet` now fails the job
+    before anything runs, with a clear message (it was reported as an
+    unreachable mirror node).
+  - A repo without `apix.yaml` still gets no "no production map" warning in
+    CI (unlike `apix verify`), so `fail-on: warning` does not start failing
+    such repos.
+- `apix verify` (and the Action): a mirror read that failed without producing
+  a finding (e.g. a holder account read for a key that is unset on-chain) now
+  counts as a chain blocker, so the result is "not verified" rather than
+  "verified": whatever cannot be read is a blocker, never a pass. The error
+  of a chain check that could not run is now masked like other output.
+
 ## 2.3.0 (2026-12-02)
 
 2.3.0 is the first stable release of what the 2.3.0 betas shipped: `scan`, the

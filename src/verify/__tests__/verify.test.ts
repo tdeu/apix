@@ -1,53 +1,10 @@
 // `apix verify`: scan + map validate + check in one verdict.
 
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 import { runVerify, verifyExitCode, verifyJson, verifyArtifact } from '..';
 import { canonicalJson } from '../../check';
 import { HederaAdapter } from '../../adapters/hedera';
-import { FetchLike, FetchResponse } from '../../adapters/hedera/mirror';
 import { DER_PRIVATE_PREFIXES } from '../../scan/rules/secrets';
-
-function project(files: Record<string, string>): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'apix-verify-'));
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(root, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content);
-  }
-  return root;
-}
-
-function respond(status: number, body: unknown): FetchResponse {
-  return { ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) };
-}
-function fakeFetch(routes: Array<[string, unknown]>): FetchLike {
-  return async (url: string) => {
-    for (const [needle, body] of routes) if (url.includes(needle)) return respond(200, body);
-    return respond(404, {});
-  };
-}
-
-const KEY = { _type: 'ECDSA_SECP256K1', key: '02' + 'ab'.repeat(32) };
-const MAP = `apix: 1
-project: shop
-networks: [testnet]
-holders:
-  svc: { kind: service, account: { testnet: 0.0.5 } }
-tokens:
-  TKN:
-    id: { testnet: 0.0.100 }
-    keys: { admin: svc, supply: none }
-`;
-// A chain that matches the map: admin is svc's key, no supply key.
-const matchingAdapter = () => new HederaAdapter({
-  network: 'testnet', sleep: async () => {},
-  fetchImpl: fakeFetch([
-    ['/accounts/0.0.5', { account: '0.0.5', evm_address: '0xabc', key: KEY }],
-    ['/tokens/0.0.100', { token_id: '0.0.100', admin_key: KEY, supply_key: null }],
-  ]),
-});
+import { project, respond, MAP, matchingAdapter, breakingAdapter } from '../__fixtures__/chain';
 
 describe('runVerify', () => {
   it('verifies a clean project with a valid map and matching chain', async () => {
@@ -93,7 +50,7 @@ describe('runVerify', () => {
   });
 
   it('reports a chain read error as a blocker under chain, never a pass', async () => {
-    const breaking = new HederaAdapter({ network: 'testnet', sleep: async () => {}, maxRetries: 0, fetchImpl: async (url: string) => (url.includes('/tokens/') ? respond(500, {}) : respond(200, { key: KEY })) });
+    const breaking = breakingAdapter();
     const result = await runVerify(project({ 'apix.yaml': MAP }), { network: 'testnet', adapter: breaking });
     expect(result.verdict.blockers.chain).toBeGreaterThanOrEqual(1);
     expect(result.verdict.verified).toBe(false);
@@ -127,5 +84,40 @@ describe('runVerify', () => {
     expect(a).toBe(b);
     expect(a).not.toContain(dir); // no absolute root path
     expect(a.endsWith('\n')).toBe(true);
+  });
+});
+
+describe('runVerify: whatever cannot be read is a blocker', () => {
+  it('counts a failed mirror read as a chain blocker even when no finding came of it', async () => {
+    // The token has no admin key on-chain (a warning), and svc's account read fails:
+    // nothing compared it, but the chain was not fully read, so it is not verified.
+    const adapter = new HederaAdapter({
+      network: 'testnet', sleep: async () => {}, maxRetries: 0,
+      fetchImpl: async (url: string) => (url.includes('/accounts/') ? respond(500, {}) : respond(200, { token_id: '0.0.100', admin_key: null, supply_key: null })),
+    });
+    const result = await runVerify(project({ 'apix.yaml': MAP }), { network: 'testnet', adapter });
+    if (result.check.ran && !('error' in result.check) && result.check.outcome.kind === 'checked') {
+      expect(result.check.outcome.result.reads.failed).toBe(1);
+      expect(result.check.outcome.result.summary.blocker).toBe(0);
+    } else throw new Error('expected the check to run');
+    expect(result.verdict.blockers.chain).toBe(1);
+    expect(result.verdict.verified).toBe(false);
+    expect(verifyExitCode(result)).toBe(1);
+  });
+
+  it('reports a check that throws as one masked chain blocker', async () => {
+    const secret = 'sk-ant-' + 'x'.repeat(40);
+    const adapter = Object.assign(matchingAdapter(), { getToken: async () => { throw new Error(`boom ${secret}`); } });
+    const prev = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = secret;
+    try {
+      const result = await runVerify(project({ 'apix.yaml': MAP }), { network: 'testnet', adapter });
+      expect(result.check.ran && 'error' in result.check).toBe(true);
+      expect(JSON.stringify(verifyJson(result))).not.toContain(secret);
+      expect(result.verdict.blockers.chain).toBe(1);
+      expect(verifyExitCode(result)).toBe(1);
+    } finally {
+      if (prev === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = prev;
+    }
   });
 });
