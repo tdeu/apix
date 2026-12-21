@@ -149,6 +149,14 @@ const Alerts = z.strictObject({
   email: z.string().optional(),
 });
 
+/**
+ * Where the project publishes its verification proofs on HCS (APIX-45).
+ * `apix proof init` writes it; one topic per network, created by the project.
+ */
+const Proof = z.strictObject({
+  topic: NetworkMap,
+});
+
 export const ProductionMapSchema = z.strictObject({
   // Map format version; only 1 is understood today
   apix: z.literal(1),
@@ -158,6 +166,7 @@ export const ProductionMapSchema = z.strictObject({
   tokens: z.record(z.string().min(1), Token).default({}),
   contracts: z.record(z.string().min(1), Contract).default({}),
   alerts: Alerts.optional(),
+  proof: Proof.optional(),
 });
 
 export type ProductionMap = z.infer<typeof ProductionMapSchema>;

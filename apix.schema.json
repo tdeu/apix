@@ -378,6 +378,29 @@
         }
       },
       "additionalProperties": false
+    },
+    "proof": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": [
+              "testnet",
+              "mainnet"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d+\\.\\d+$"
+          }
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

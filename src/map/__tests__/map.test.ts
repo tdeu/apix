@@ -279,3 +279,23 @@ describe('jsonSchema', () => {
     expect(JSON.parse(fs.readFileSync(committed, 'utf8'))).toEqual(jsonSchema());
   });
 });
+
+describe('proof (APIX-45)', () => {
+  const base = 'apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  svc: { kind: service, account: { testnet: 0.0.5 } }\n';
+  it('is optional', () => {
+    expect(parseMap(base).errors).toEqual([]);
+  });
+  it('takes one topic id per network', () => {
+    const parsed = parseMap(`${base}proof:\n  topic: { testnet: 0.0.123 }\n`);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.map?.proof?.topic.testnet).toBe('0.0.123');
+  });
+  it.each([
+    ['a bad id', 'proof:\n  topic: { testnet: abc }\n'],
+    ['an unknown network', 'proof:\n  topic: { devnet: 0.0.1 }\n'],
+    ['no topic', 'proof: {}\n'],
+    ['an unknown field', 'proof:\n  topic: { testnet: 0.0.1 }\n  admin: x\n'],
+  ])('rejects %s', (_label, yaml) => {
+    expect(parseMap(base + yaml).errors.length).toBeGreaterThan(0);
+  });
+});

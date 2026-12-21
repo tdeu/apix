@@ -115,9 +115,22 @@ export interface TopicMessageOptions {
   topicId: string;
   message: string;
   submitKey?: string;
+  /** Transaction memo (at most 100 bytes), e.g. HCS-2's "hcs-2:op:0:0" */
+  transactionMemo?: string;
 }
 
 type InputCheck = { valid: boolean; error?: string };
+
+/** Hedera's limit for a topic memo and for a transaction memo, in UTF-8 bytes */
+export const MEMO_MAX_BYTES = 100;
+
+function validateMemo(memo: string | undefined, label: string): InputCheck {
+  if (memo === undefined) return { valid: true };
+  const bytes = Buffer.byteLength(memo, 'utf8');
+  return bytes <= MEMO_MAX_BYTES
+    ? { valid: true }
+    : { valid: false, error: `${label} is ${bytes} bytes; Hedera allows at most ${MEMO_MAX_BYTES}` };
+}
 type ExplorerPage = 'transaction' | 'token' | 'topic' | 'contract' | 'account';
 
 /**
@@ -621,6 +634,7 @@ export class HederaOperationsService {
    * Create a Hedera Consensus Service (HCS) topic
    */
   async createTopic(options: TopicOptions = {}): Promise<TokenOperationResult> {
+    assertValidInput('topic', [validateMemo(options.memo, 'Topic memo')]);
     const client = await this.requireClient();
 
     try {
@@ -665,16 +679,18 @@ export class HederaOperationsService {
   async submitTopicMessage(options: TopicMessageOptions): Promise<TokenOperationResult> {
     assertValidInput('topic message', [
       InputSanitizer.validateEntityIdFormat(options.topicId, 'topic ID'),
-      InputSanitizer.validateTopicMessage(options.message)
+      InputSanitizer.validateTopicMessage(options.message),
+      validateMemo(options.transactionMemo, 'Transaction memo')
     ]);
     const client = await this.requireClient();
 
     try {
-      const response = await new TopicMessageSubmitTransaction()
+      const transaction = new TopicMessageSubmitTransaction()
         .setTopicId(TopicId.fromString(options.topicId))
         .setMessage(options.message)
-        .setMaxTransactionFee(new Hbar(2))
-        .execute(client);
+        .setMaxTransactionFee(new Hbar(2));
+      if (options.transactionMemo) transaction.setTransactionMemo(options.transactionMemo);
+      const response = await transaction.execute(client);
       const receipt = await response.getReceipt(client);
       const sequenceNumber = requireReceiptId(receipt.topicSequenceNumber, 'topic sequence number').toString();
       const transactionId = response.transactionId.toString();
