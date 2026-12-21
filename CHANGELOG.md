@@ -4,6 +4,17 @@
 
 ### Added
 
+- `apix proof init | publish | list` (APIX-45, APIX-97): a project publishes
+  the result of `apix verify`, pass or fail, to its own HCS topic and anyone
+  can read it back with no keys. The proof holds the commit, counts and hashes,
+  never paths, messages or code; it is "reproducible" from a clean tree and
+  "self-reported" with `--allow-dirty`. Project topics have the project's key as
+  submit key and no admin key, so nobody can change or delete them. Projects
+  are listed in an HCS-2 registry (testnet). See [docs/proof.md](docs/proof.md).
+  **`apix.yaml` gains an optional `proof:` field; older APIX versions reject a
+  map that has it, so upgrade APIX everywhere it reads the map (CI included)
+  before committing it.**
+
 - `apix scan` has two rules about **who signs a transaction** (raised in Hedera's
   review: keep the operator on the backend, let users sign in the frontend). Both
   only look at Next.js server routes (`app/**/route.ts`, `pages/api/**`), never at

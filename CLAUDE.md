@@ -13,7 +13,8 @@ CONTRIBUTING.md and the guides in docs/.
 - Never fake success: no mock responses, random outcomes, simulated
   transactions or test-account fallbacks. Real failures surface as errors
   with a clear, actionable message.
-- Hedera commands (create-token, validate, `add hts --create-token`) require
+- Hedera commands (create-token, validate, `add hts --create-token`,
+  `proof init`, `proof publish`) require
   real credentials (see src/utils/environment-validator.ts) and fail fast
   without them. Spending on mainnet needs an explicit confirmation or --yes.
 - AI commands (chat, generate, recommend, explain, compare, confidence,
@@ -22,7 +23,8 @@ CONTRIBUTING.md and the guides in docs/.
   hidden from --help unless APIX_EXPERIMENTAL=1, refused without
   --experimental (or APIX_EXPERIMENTAL=1), and it also needs an AI key.
 - Non-AI, non-blockchain commands (analyze, add, init, status, health, logs,
-  last-error, debug-info, --help, --version) must work with no keys at all.
+  last-error, debug-info, `proof list`, --help, --version) must work with no
+  keys at all.
   `add hts` may offer optional real token creation only when Hedera
   credentials are present.
 - Private keys only ever appear in server-side generated code.

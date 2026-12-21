@@ -940,6 +940,129 @@ program
   });
 
 program
+  .command('proof')
+  .description('Publish your verification result to HCS (Hedera Consensus Service) and read proofs back');
+
+const proofCommand = program.commands.find((command) => command.name() === 'proof')!;
+
+/** --network for the proof commands: testnet or mainnet, else a clear error */
+function proofNetwork(value: string): 'testnet' | 'mainnet' {
+  if (value !== 'testnet' && value !== 'mainnet') throw new Error(`--network must be "testnet" or "mainnet", not "${value}".`);
+  return value;
+}
+
+/** The proof commands' error path: masked, JSON or text, exit 2 */
+function proofFailed(command: string, options: { json?: boolean }, error: any): never {
+  const message = maskSecrets(String(error?.message ?? error));
+  if (options.json) {
+    process.stdout.write(JSON.stringify({ schemaVersion: 1, command: `proof-${command}`, error: message }) + '\n');
+  } else {
+    console.error(chalk.red(`❌ proof ${command} failed: ${message}`));
+  }
+  process.exit(2);
+}
+
+proofCommand
+  .command('init')
+  .description('Create your project\'s proof topic (submit key = your operator key, no admin key), save its id in apix.yaml and register it in the APIX registry. Needs Hedera credentials; costs HBAR')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
+  .requiredOption('--network <network>', 'testnet (mainnet is not available yet: there is no APIX registry there)')
+  .option('--yes', 'On mainnet, spend without asking')
+  .option('--json', 'Print the result as JSON')
+  .addHelpText('after', '\nThe topic has no admin key: nobody (you included) can ever change or delete it. See docs/proof.md.\nExit codes: 0 = topic created (or already in apix.yaml) and registered; 2 = could not run or refused (nothing created, or the error says what was).')
+  .action(async (options) => {
+    try {
+      const network = proofNetwork(options.network);
+      const { initProject } = await import('../attest/publish');
+      const { registryFor } = await import('../attest/registry');
+      const out = await initProject(options.directory, { network, registryId: registryFor(network), yes: Boolean(options.yes) });
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-init', network, ...out }, null, 2) + '\n');
+      } else {
+        const { formatInit } = await import('../attest/report');
+        console.log(formatInit(out, network));
+      }
+      process.exit(0);
+    } catch (error: any) {
+      proofFailed('init', options, error);
+    }
+  });
+
+proofCommand
+  .command('publish')
+  .description('Run the same checks as `apix verify`, publish the result (pass or fail) to your proof topic and print the HashScan link. Needs Hedera credentials; costs HBAR')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
+  .requiredOption('--network <network>', 'Network to check and publish on: testnet or mainnet')
+  .option('--repo', 'Also record origin\'s public URL (credentials removed)')
+  .option('--allow-dirty', 'Publish from uncommitted changes, as "self-reported"')
+  .option('--yes', 'On mainnet, spend without asking')
+  .option('--json', 'Print the result as JSON')
+  .addHelpText('after', '\nThe proof holds counts and hashes only: never paths, messages or code. See docs/proof.md.\nExit codes: 0 = published, result pass; 1 = published, result fail; 2 = could not run (nothing was published).')
+  .action(async (options) => {
+    try {
+      const network = proofNetwork(options.network);
+      const { publishProof } = await import('../attest/publish');
+      const out = await publishProof(options.directory, {
+        network, apixVersion: packageJson.version, repo: Boolean(options.repo), allowDirty: Boolean(options.allowDirty), yes: Boolean(options.yes),
+      });
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-publish', network, proof: out.proof, message: out.text, receipt: out.receipt }, null, 2) + '\n');
+      } else {
+        const { formatPublish } = await import('../attest/report');
+        console.log(formatPublish(out, network));
+      }
+      process.exit(out.proof.result === 'pass' ? 0 : 1);
+    } catch (error: any) {
+      proofFailed('publish', options, error);
+    }
+  });
+
+proofCommand
+  .command('list')
+  .description('List a project\'s proofs, or the projects in the APIX registry (public mirror reads, no keys)')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml', '.')
+  .requiredOption('--network <network>', 'testnet or mainnet')
+  .option('--topic <id>', 'A proof topic to list (default: the one in apix.yaml; with neither, the registry\'s projects)')
+  .option('--json', 'Print the result as JSON')
+  .addHelpText('after', '\nInvalid messages are listed as invalid, never dropped. Registry entries are self-claimed; each is checked against its topic.\nExit codes: 0 = listed; 2 = could not read.')
+  .action(async (options) => {
+    try {
+      const network = proofNetwork(options.network);
+      const { MirrorClient } = await import('../adapters/hedera/mirror');
+      const { listProofs, listRegistry } = await import('../attest/read');
+      const { registryFor } = await import('../attest/registry');
+      const report = await import('../attest/report');
+      const mirror = new MirrorClient({ network });
+
+      let topic: string | undefined = options.topic;
+      if (topic !== undefined && !/^\d+\.\d+\.\d+$/.test(topic)) throw new Error(`--topic must be a topic id like 0.0.1234, not "${topic}".`);
+      if (!topic) {
+        const { loadMap } = await import('../map/parse');
+        const loaded = loadMap(options.directory);
+        if (loaded.found && (!loaded.map || loaded.errors.length)) {
+          throw new Error(`${loaded.rel} is not valid: fix it (\`apix map validate\`), or pass --topic.`);
+        }
+        topic = loaded.map?.proof?.topic?.[network];
+      }
+
+      if (topic) {
+        const list = await listProofs(mirror, topic);
+        if (options.json) process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-list', network, ...list }, null, 2) + '\n');
+        else console.log(report.formatProofList(list, network));
+      } else {
+        const registryId = registryFor(network);
+        if (!registryId) throw new Error(`There is no APIX registry on ${network} yet, and no proof topic was given: pass --topic.`);
+        const list = await listRegistry(mirror, registryId);
+        if (options.json) process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-list', network, ...list }, null, 2) + '\n');
+        else console.log(report.formatRegistryList(list, network));
+      }
+      process.exit(0);
+    } catch (error: any) {
+      proofFailed('list', options, error);
+    }
+  });
+
+program
   .command('mcp')
   .description('Start a local MCP server (stdio) so coding agents can call APIX\'s checks as read-only tools')
   .option('--root <path>', 'The only folder the tools may read (default: the current folder)', '.')
