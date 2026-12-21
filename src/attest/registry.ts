@@ -8,8 +8,8 @@
 import { NetworkName } from '../map/schema';
 
 export const PROOF_REGISTRY: Record<NetworkName, string | null> = {
-  // Not created yet (APIX-45 Phase 4). Fill in from scripts/create-proof-registry.ts.
-  testnet: null,
+  // Created 2026-12-21 by 0.0.10780747 (transaction 0.0.10780747@1797862954.320620765)
+  testnet: '0.0.11969806',
   // Out of scope for APIX-45: no mainnet registry.
   mainnet: null,
 };
