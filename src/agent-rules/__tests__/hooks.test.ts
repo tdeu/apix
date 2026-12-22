@@ -89,6 +89,110 @@ describe('the gate before an edit', () => {
   });
 });
 
+describe('the gate before an edit: generic secrets (APIX-79, part 3)', () => {
+  // Built by concatenation so this file never holds a literal token
+  const body = (n: number) => 'aB3dE5fG7h'.repeat(Math.ceil(n / 10)).slice(0, n);
+  const pemBody = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7';
+  const SECRETS: Array<[string, string]> = [
+    ['AWS access key ID', 'AKIA' + 'Q7R2T9W4Y6U1I3O5'],
+    ['AWS access key ID', 'ASIA' + 'Q7R2T9W4Y6U1I3O5'],
+    ['Stripe live secret key', 'sk_' + 'live_' + body(24)],
+    ['Stripe live restricted key', 'rk_' + 'live_' + body(24)],
+    ['GitHub token', 'ghp' + '_' + body(36)],
+    ['GitHub token', 'gho' + '_' + body(36)],
+    ['GitHub token', 'ghu' + '_' + body(36)],
+    ['GitHub token', 'ghs' + '_' + body(36)],
+    ['GitHub token', 'ghr' + '_' + body(36)],
+    ['GitHub token', 'github' + '_pat_' + body(22) + '_' + body(59)],
+    ['Slack token', 'xoxb' + '-123456789012-1234567890123-' + body(24)],
+    ['Slack token', 'xoxp' + '-123456789012-1234567890123-' + body(24)],
+    ['Slack token', 'xoxa' + '-2-' + body(40)],
+    ['Slack token', 'xoxr' + '-1-' + body(40)],
+    ['Slack token', 'xoxs' + '-123456789012-' + body(40)],
+    ['Anthropic API key', 'sk-' + 'ant-api03-' + body(93)],
+    ['OpenAI API key', 'sk-' + 'proj-' + body(120)],
+    ['Google API key', 'AI' + 'za' + body(35)],
+    ['PEM private key', '-----BEGIN ' + 'PRIVATE KEY-----\n' + pemBody + '\n-----END PRIVATE KEY-----'],
+    ['PEM private key', '-----BEGIN RSA ' + 'PRIVATE KEY-----\r\n' + pemBody],
+    ['database URL with a password', 'postgres' + '://app:' + 'Zq81vLmx0Pw@db.prod.example.net:5432/app'],
+    ['database URL with a password', 'postgresql' + '://app:' + 'Zq81vLmx0Pw@db.internal/app'],
+    ['database URL with a password', 'mysql' + '://root:' + 'Zq81vLmx0Pw@10.0.0.4/app'],
+    ['database URL with a password', 'mongodb+srv' + '://app:' + 'Zq81vLmx0Pw@cluster0.abcde.mongodb.net/app'],
+    ['database URL with a password', 'mongodb' + '://app:' + 'Zq81vLmx0Pw@mongo:27017'],
+    ['database URL with a password', 'redis' + '://:' + 'Zq81vLmx0Pw@cache.internal:6379'],
+    ['database URL with a password', 'amqp' + '://app:' + 'Zq81vLmx0Pw@rabbit.internal'],
+  ];
+  const write = (file_path: string, content: string) => preToolUseVerdict({ tool_name: 'Write', tool_input: { file_path, content } });
+
+  it.each(SECRETS)('refuses a %s written into code', (name, value) => {
+    const reason = write('src/lib/client.ts', `const value = ${JSON.stringify(value)};`);
+    expect(reason).toContain(`it writes ${/^[AEIOU]/i.test(name) ? 'an' : 'a'} ${name} (`);
+    expect(reason).toContain('into src/lib/client.ts');
+    expect(reason).toContain('Secrets belong in a server-side environment variable (.env.local, never committed) or a secret store');
+  });
+
+  it.each(SECRETS)('never shows more than 6 characters of a %s', (_name, value) => {
+    const out = runHook('pre-tool-use', JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'a.ts', content: `x = ${JSON.stringify(value)}` } }));
+    expect(JSON.parse(out).hookSpecificOutput.permissionDecision).toBe('deny');
+    // No 7-character slice of the secret appears in the answer
+    for (let i = 0; i + 7 <= value.length; i++) expect(out).not.toContain(value.slice(i, i + 7));
+    expect(out).toContain(`(${value.slice(0, 6)}…)`);
+  });
+
+  it('refuses a private key inside a JSON service account', () => {
+    const json = JSON.stringify({ type: 'service_account', private_key: '-----BEGIN ' + 'PRIVATE KEY-----\n' + pemBody + '\n-----END PRIVATE KEY-----\n' });
+    expect(write('config/service-account.json', json)).toMatch(/writes a PEM private key \(.{6}…\) into config\/service-account.json/);
+  });
+
+  it.each(SECRETS)('lets a %s go where a Hedera key may go (a local env file)', (_name, value) => {
+    expect(write('.env.local', `SECRET=${JSON.stringify(value)}`)).toBeNull();
+    expect(write('.env', `SECRET=${JSON.stringify(value)}`)).toBeNull();
+  });
+
+  it('still refuses them in an example env file, like a Hedera key', () => {
+    expect(write('.env.example', `AWS_ACCESS_KEY_ID=${SECRETS[0][1]}`)).toMatch(/AWS access key ID/);
+  });
+
+  it('lets database URLs with a placeholder password through', () => {
+    for (const pw of ['password', 'pass', 'changeme', 'PASSWORD', '<password>', '${DB_PASSWORD}', '$DB_PASSWORD', '****', '']) {
+      expect(write('src/db.ts', `const url = "postgres://app:${pw}@db.prod.example.net/app";`)).toBeNull();
+    }
+    expect(write('src/db.ts', 'const url = "postgres://app@db.prod.example.net/app";')).toBeNull(); // no password at all
+  });
+
+  it('lets a localhost database URL through in a test or example file, not in app code', () => {
+    const local = 'postgres' + '://app:Zq81vLmx0Pw@localhost:5432/app';
+    const loopback = 'mysql' + '://app:Zq81vLmx0Pw@127.0.0.1/app';
+    for (const file of ['src/__tests__/db.test.ts', 'test/db.ts', 'src/db.spec.ts', '.env.example', 'examples/basic/db.ts', 'docker-compose.example.yml']) {
+      expect(write(file, `url = "${local}"`)).toBeNull();
+      expect(write(file, `url = "${loopback}"`)).toBeNull();
+    }
+    expect(write('src/db.ts', `url = "${local}"`)).toMatch(/database URL with a password/);
+    // A remote host in a test file is still refused
+    expect(write('src/__tests__/db.test.ts', 'url = "postgres' + '://app:Zq81vLmx0Pw@db.prod.example.net/app"')).toMatch(/database URL/);
+  });
+
+  it('lets strings that only start like a prefix through', () => {
+    const harmless = [
+      'const k = "sk_' + 'test_' + body(24) + '";', // Stripe test key, not live
+      'const prefix = "AKIA";',
+      'if (id.startsWith("AKIA")) {}',
+      'const k = "AKIA' + 'IOSFODNN7EXAMPLE";', // AWS documentation key
+      'const k = "sk_' + 'live_";',
+      'const t = "ghp_' + 'yourtokenhere";',
+      'const t = "xoxb-your-slack-bot-token-goes-here";',
+      'const k = "sk-' + 'ant-your-key-here";',
+      'const k = "sk-' + 'proj-...";',
+      'const k = "AIza' + 'Sy...";',
+      'if (pem.startsWith("-----BEGIN ' + 'PRIVATE KEY-----")) {}',
+      'const docs = "postgres://user:password@host:5432/db";',
+      'const re = /redis:\\/\\/[^@]+@/;',
+      'const key = process.env.STRIPE_SECRET_KEY;',
+    ];
+    for (const content of harmless) expect(write('src/lib/client.ts', content)).toBeNull();
+  });
+});
+
 describe('the hard stop: ask before an irreversible token decision', () => {
   const CREATE = (sym: string, dec: number, extra = '') =>
     `import { TokenCreateTransaction } from '@hiero-ledger/sdk';\nconst tx = new TokenCreateTransaction().setTokenSymbol("${sym}").setDecimals(${dec})${extra};\n`;

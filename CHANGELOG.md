@@ -4,6 +4,22 @@
 
 ### Added
 
+- The Claude Code PreToolUse hook also blocks high-confidence generic
+  secrets written into code (APIX-79, part 3; gitleaks in the Action and in
+  `apix scan`, parts 1 and 2, come separately): AWS access key IDs
+  (`AKIA`/`ASIA`), Stripe live secret and restricted keys (`sk_live_`,
+  `rk_live_`), GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,
+  `github_pat_`), Slack tokens (`xoxb-`, `xoxp-`, `xoxa-`, `xoxr-`, `xoxs-`),
+  Anthropic and OpenAI API keys (`sk-ant-`, `sk-proj-`), Google API keys
+  (`AIza`), PEM private key blocks (also inside a JSON service account) and
+  database URLs with a password (postgres, mysql, mongodb, redis, amqp).
+  It takes the same path as the Hedera key check: a `deny`, the same allowance
+  for local `.env` files, and evidence masked to the first 6 characters.
+  Placeholder passwords (`password`, `pass`, `changeme`, `<...>`, `${...}`,
+  `$VAR`, `****`, empty), localhost database URLs in test or example files,
+  Stripe test keys and AWS's documentation keys (ending in `EXAMPLE`) pass.
+  Only prefixed, well-shaped values match: no entropy guessing.
+
 - `apix scan` warns about hallucinated or squatted Hedera packages (APIX-84):
   `hedera/unknown-hedera-package` (warning, never a blocker) reports a
   `package.json` dependency whose name looks like a Hedera package (hedera,

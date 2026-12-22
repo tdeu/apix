@@ -154,7 +154,10 @@ Full reference: [docs/commands.md](docs/commands.md).
   `apix rules --print` shows them first. When the project uses Claude Code
   (a `.claude/` folder, or `--hooks`), it also installs hooks. **Before an
   edit it blocks** (refuses) one that writes a private key into code or a
-  secret into a public variable. **Before an edit it asks you** (a hard stop,
+  secret into a public variable, and the common prefixed secrets the same
+  way: AWS access key IDs, Stripe live keys, GitHub and Slack tokens,
+  Anthropic and OpenAI API keys, Google API keys, PEM private keys and
+  database URLs with a real password (local `.env` files stay allowed). **Before an edit it asks you** (a hard stop,
   never a silent block) when the edit sets an irreversible token decision —
   a symbol, decimals, type, supply type, max supply or a key — that is new or
   contradicts `apix.yaml`; a value `apix.yaml` already records is pre-approved
