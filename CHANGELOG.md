@@ -4,6 +4,14 @@
 
 ### Added
 
+- Gemini CLI support (APIX-89): `apix rules` also writes its managed block to
+  `GEMINI.md` when the project has a `GEMINI.md` or a `.gemini/` folder (Gemini
+  CLI reads `GEMINI.md`, not `AGENTS.md`, by default). Same block and version
+  as the other files, updated in place on rerun; nothing outside the block is
+  touched, and no `GEMINI.md` is created in projects without Gemini.
+  [docs/mcp.md](docs/mcp.md) shows how to add `apix mcp` and Hedera's docs MCP
+  to `.gemini/settings.json`.
+
 - `apix proof init | publish | list` (APIX-45, APIX-97): a project publishes
   the result of `apix verify`, pass or fail, to its own HCS topic and anyone
   can read it back with no keys. The proof holds the commit, counts and hashes,

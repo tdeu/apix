@@ -13,7 +13,7 @@ export const END_MARKER = '<!-- apix:end -->';
 
 const SECTION_PATTERN = /<!-- apix:begin[^>]*-->[\s\S]*?<!-- apix:end -->\n?/;
 
-export type RulesTarget = 'AGENTS.md' | 'CLAUDE.md' | '.cursor/rules/apix.mdc';
+export type RulesTarget = 'AGENTS.md' | 'CLAUDE.md' | 'GEMINI.md' | '.cursor/rules/apix.mdc';
 
 export interface RulesFileChange {
   file: RulesTarget;
@@ -42,11 +42,14 @@ export function mergeSection(existing: string | null): { content: string; action
 
 /**
  * Targets: AGENTS.md always (read by Codex, Cursor and most agents), CLAUDE.md
- * when the project already has one, and a Cursor rule when .cursor/ exists.
+ * when the project already has one, GEMINI.md when the project already has one
+ * or a .gemini/ folder (Gemini CLI reads GEMINI.md, not AGENTS.md, by default),
+ * and a Cursor rule when .cursor/ exists.
  */
 export function defaultTargets(root: string): RulesTarget[] {
   const targets: RulesTarget[] = ['AGENTS.md'];
   if (fs.existsSync(path.join(root, 'CLAUDE.md'))) targets.push('CLAUDE.md');
+  if (fs.existsSync(path.join(root, 'GEMINI.md')) || fs.existsSync(path.join(root, '.gemini'))) targets.push('GEMINI.md');
   if (fs.existsSync(path.join(root, '.cursor'))) targets.push('.cursor/rules/apix.mdc');
   return targets;
 }
