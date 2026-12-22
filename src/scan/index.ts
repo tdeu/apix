@@ -9,6 +9,7 @@ import { secretRules, keysInGitHistory } from './rules/secrets';
 import { hederaRules } from './rules/hedera';
 import { agentRunRules } from './rules/agent-run';
 import { operatorSigningRules } from './rules/operator-signing';
+import { packageRules } from './rules/packages';
 import { readAllowlist, fingerprint, ALLOWLIST_PATH } from './allowlist';
 import { Finding, RawFinding, ScanResult, SuppressedFinding, summarize } from './types';
 
@@ -41,6 +42,7 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
     ...hederaRules(files, facts),
     ...agentRunRules(files, facts),
     ...operatorSigningRules(files, facts),
+    ...packageRules(facts),
     ...(checkHistory ? keysInGitHistory(facts) : []),
   ];
 
