@@ -24,7 +24,6 @@ describe('apix scan: unknown Hedera packages (APIX-84)', () => {
         '@hashgraph/hedera-wallet-connect': '^2.1.3',
         '@hashgraph/hedera-agent-kit': '^4.2.0',
         '@hashgraphonline/standards-sdk': '^0.1.0',
-        hashconnect: '^3.0.14',
         'apix-hedera': '^2.3.0',
       },
     })).toEqual([]);
@@ -75,6 +74,14 @@ describe('apix scan: unknown Hedera packages (APIX-84)', () => {
     const [finding] = scan({ dependencies: { 'hedera-agent-kit': '^3.8.2' } });
     expect(finding).toMatchObject({ rule: 'hedera/moved-hedera-package', severity: 'info', file: 'package.json', line: 3 });
     expect(finding.fix).toBe('Replace hedera-agent-kit with @hashgraph/hedera-agent-kit.');
+  });
+
+  it('points hashconnect to Hedera WalletConnect, as info', () => {
+    const [finding, ...rest] = scan({ dependencies: { hashconnect: '^3.0.14' } });
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ rule: 'hedera/moved-hedera-package', severity: 'info', file: 'package.json', line: 3 });
+    expect(finding.fix).toBe('Replace hashconnect with @hashgraph/hedera-wallet-connect.');
+    expect(finding.message).toMatch(/shutdown for 2026/);
   });
 
   it('suggests the closest known name when there is an obvious one', () => {

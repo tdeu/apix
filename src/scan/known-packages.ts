@@ -20,7 +20,6 @@ export const KNOWN_HEDERA_SCOPES: readonly string[] = [
 
 /** Exact names outside those scopes */
 export const KNOWN_HEDERA_PACKAGES: readonly string[] = [
-  'hashconnect', // HashPack (maintainer hashpack, repo github.com/Hashpack/hashconnect); deprecated by HashPack in favour of @hashgraph/hedera-wallet-connect
   'apix-hedera', // APIX itself (repo github.com/tdeu/apix)
 ];
 
@@ -31,6 +30,12 @@ export const MOVED_HEDERA_PACKAGES: Readonly<Record<string, { to: string; note: 
     to: '@hashgraph/hedera-agent-kit',
     note: 'Hedera Agent Kit moved to @hashgraph/hedera-agent-kit in v4; the old package is deprecated. Migration guide: https://github.com/hashgraph/hedera-agent-kit-js/blob/main/docs/MIGRATION-v4.md',
   },
+  // HashPack (maintainer hashpack, repo github.com/Hashpack/hashconnect) marks hashconnect deprecated on npm:
+  // "will be shut down by 2026, please upgrade to WalletConnect - https://github.com/hashgraph/hedera-wallet-connect"
+  hashconnect: {
+    to: '@hashgraph/hedera-wallet-connect',
+    note: 'HashPack deprecated HashConnect and announced its shutdown for 2026; wallets connect through Hedera WalletConnect instead: https://github.com/hashgraph/hedera-wallet-connect',
+  },
 };
 
 /** Names offered as "did you mean" for a lookalike, most specific first */
@@ -40,7 +45,6 @@ export const SUGGESTED_HEDERA_PACKAGES: readonly string[] = [
   '@hashgraph/hedera-wallet-connect',
   '@hashgraphonline/standards-sdk',
   '@hashgraphonline/standards-agent-kit',
-  'hashconnect',
   'apix-hedera',
 ];
 

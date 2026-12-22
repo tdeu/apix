@@ -12,8 +12,9 @@
   `@hashgraphonline` scopes plus a few names checked on npm
   (`src/scan/known-packages.ts`). It suggests the closest known name when
   there is an obvious one. `hedera/moved-hedera-package` (info) points
-  `hedera-agent-kit` to `@hashgraph/hedera-agent-kit` (v4). The list is local:
-  no network at scan time.
+  `hedera-agent-kit` to `@hashgraph/hedera-agent-kit` (v4) and `hashconnect`
+  (deprecated by HashPack, shutdown announced for 2026) to
+  `@hashgraph/hedera-wallet-connect`. The list is local: no network at scan time.
 
 - Gemini CLI support (APIX-89): `apix rules` also writes its managed block to
   `GEMINI.md` when the project has a `GEMINI.md` or a `.gemini/` folder (Gemini
