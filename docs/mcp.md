@@ -1,7 +1,7 @@
 # APIX inside your coding agent (MCP)
 
 `apix mcp` starts a local [MCP](https://modelcontextprotocol.io) server, so
-Claude Code, Codex, Cursor or any MCP client can call APIX's checks while it
+Claude Code, Codex, Cursor, Gemini CLI or any MCP client can call APIX's checks while it
 builds: "is this safe?" and "what does the map allow?", with the same results
 as the CLI.
 
@@ -119,6 +119,31 @@ checks stay inside the project. Open **Customize** in the sidebar to see,
 enable or disable the server; if it does not start, open the Output panel and
 pick **MCP Logs**.
 
+### Gemini CLI
+
+Add the server under `mcpServers` in the project's `.gemini/settings.json`
+(or `~/.gemini/settings.json` for every project; the project file wins):
+
+```json
+{
+  "mcpServers": {
+    "apix-hedera": {
+      "command": "npx",
+      "args": ["-y", "-p", "apix-hedera", "-p", "@modelcontextprotocol/sdk@1", "apix", "mcp"],
+      "cwd": "/path/to/your/project"
+    }
+  }
+}
+```
+
+`cwd` is the folder the server starts in, which becomes the root of the
+checks: set it to your project. In a session, `/mcp` shows whether the server
+is connected and lists its tools; from the shell, `gemini mcp list`.
+
+Gemini CLI removes variables whose names contain `KEY`, `TOKEN`, `SECRET` and
+similar from the environment it passes to MCP servers. `apix mcp` reads no keys,
+so this changes nothing for it.
+
 ### Windows
 
 If your client cannot start `npx` on Windows, run it through `cmd`:
@@ -164,3 +189,10 @@ questions about Hedera.** Add it alongside the APIX MCP server.
   { "mcpServers": { "hedera-docs": { "url": "https://docs.hedera.com/mcp" } } }
   ```
 - **Codex:** `codex mcp add hedera-docs --url https://docs.hedera.com/mcp`
+- **Gemini CLI:** `gemini mcp add --transport http hedera-docs https://docs.hedera.com/mcp`
+  (writes the project's `.gemini/settings.json`; add `--scope user` for every
+  project), or by hand, with `httpUrl` (Gemini's key for Streamable HTTP;
+  `url` means SSE there):
+  ```json
+  { "mcpServers": { "hedera-docs": { "httpUrl": "https://docs.hedera.com/mcp" } } }
+  ```

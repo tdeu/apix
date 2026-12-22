@@ -695,7 +695,7 @@ program
 
 program
   .command('rules')
-  .description('Write the APIX web3 production rules into your coding agent\'s rules files (AGENTS.md, CLAUDE.md, Cursor) and install its Claude Code hooks')
+  .description('Write the APIX web3 production rules into your coding agent\'s rules files (AGENTS.md, CLAUDE.md, GEMINI.md, Cursor) and install its Claude Code hooks')
   .option('-d, --directory <path>', 'Project directory', '.')
   .option('--dry-run', 'Show what would change without writing')
   .option('--print', 'Print the rules to stdout instead of writing files')

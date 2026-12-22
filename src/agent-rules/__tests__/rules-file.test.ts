@@ -60,6 +60,67 @@ describe('apix rules', () => {
   });
 });
 
+describe('apix rules for Gemini CLI (APIX-89)', () => {
+  it('writes the block into an existing GEMINI.md, keeping the user content', () => {
+    const root = tmp();
+    fs.writeFileSync(path.join(root, 'GEMINI.md'), '# Gemini notes\n\nPrefer small diffs.\n');
+    expect(defaultTargets(root)).toEqual(['AGENTS.md', 'GEMINI.md']);
+    expect(writeRules(root)).toEqual([
+      { file: 'AGENTS.md', action: 'created' },
+      { file: 'GEMINI.md', action: 'added-section' },
+    ]);
+    const text = fs.readFileSync(path.join(root, 'GEMINI.md'), 'utf8');
+    expect(text.startsWith('# Gemini notes\n\nPrefer small diffs.\n')).toBe(true);
+    expect(text).toContain(`${BEGIN_MARKER} v${RULES_VERSION} -->`);
+    // same managed block as AGENTS.md
+    expect(text.endsWith(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8'))).toBe(true);
+  });
+
+  it('creates GEMINI.md when the project only has a .gemini/ folder', () => {
+    const root = tmp();
+    fs.mkdirSync(path.join(root, '.gemini'));
+    expect(writeRules(root)).toEqual([
+      { file: 'AGENTS.md', action: 'created' },
+      { file: 'GEMINI.md', action: 'created' },
+    ]);
+    expect(fs.readFileSync(path.join(root, 'GEMINI.md'), 'utf8')).toContain(`${BEGIN_MARKER} v${RULES_VERSION} -->`);
+  });
+
+  it('does not create GEMINI.md in a project with no sign of Gemini', () => {
+    const root = tmp();
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), '# Claude\n');
+    fs.mkdirSync(path.join(root, '.cursor'));
+    expect(defaultTargets(root)).not.toContain('GEMINI.md');
+    writeRules(root);
+    expect(fs.existsSync(path.join(root, 'GEMINI.md'))).toBe(false);
+  });
+
+  it('is idempotent: a rerun changes nothing and never duplicates the block', () => {
+    const root = tmp();
+    fs.mkdirSync(path.join(root, '.gemini'));
+    fs.writeFileSync(path.join(root, 'GEMINI.md'), 'Intro\n');
+    writeRules(root);
+    const first = fs.readFileSync(path.join(root, 'GEMINI.md'), 'utf8');
+    expect(writeRules(root).map(c => c.action)).toEqual(['unchanged', 'unchanged']);
+    const second = fs.readFileSync(path.join(root, 'GEMINI.md'), 'utf8');
+    expect(second).toBe(first);
+    expect(second.split(BEGIN_MARKER).length - 1).toBe(1);
+  });
+
+  it('updates an older block in GEMINI.md in place and leaves text around it untouched', () => {
+    const root = tmp();
+    const before = `# Top\n\n${BEGIN_MARKER} v1 -->\nold rules\n${END_MARKER}\n\n## Bottom\n`;
+    fs.writeFileSync(path.join(root, 'GEMINI.md'), before);
+    const changes = writeRules(root);
+    expect(changes).toContainEqual({ file: 'GEMINI.md', action: 'updated' });
+    const after = fs.readFileSync(path.join(root, 'GEMINI.md'), 'utf8');
+    expect(after).not.toContain('old rules');
+    expect(after.startsWith('# Top\n\n')).toBe(true);
+    expect(after.endsWith('\n## Bottom\n')).toBe(true);
+    expect(after.split(BEGIN_MARKER).length - 1).toBe(1);
+  });
+});
+
 describe('hedera-docs MCP tip (APIX-76)', () => {
   it('returns the tip when there is no MCP config at all', () => {
     const root = tmp();

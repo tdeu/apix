@@ -147,7 +147,10 @@ Full reference: [docs/commands.md](docs/commands.md).
   blocker, so the agent that wrote a problem cannot also hide it.
 - `apix rules` writes web3 production rules for coding agents into
   `AGENTS.md` (plus `CLAUDE.md` and a Cursor rule when the project has
-  them), between markers, without touching the rest of the file.
+  them, and `GEMINI.md` when it has a `GEMINI.md` or a `.gemini/` folder),
+  between markers, without touching the rest of the file. Gemini CLI reads
+  `GEMINI.md` by default; the alternative is to add `"AGENTS.md"` to
+  `context.fileName` in `.gemini/settings.json`.
   `apix rules --print` shows them first. When the project uses Claude Code
   (a `.claude/` folder, or `--hooks`), it also installs hooks. **Before an
   edit it blocks** (refuses) one that writes a private key into code or a
