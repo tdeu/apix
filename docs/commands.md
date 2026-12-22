@@ -42,6 +42,8 @@ public mirror node. No keys, no transactions.
 | `apix map schema` | Prints the map's JSON Schema (also committed as `apix.schema.json`) for editor autocomplete. |
 | `apix check --network testnet` | Compares the map with the chain and reports where they disagree: a key held by someone other than declared, a key set where the map says `none`, a declared multisig that is a single key on-chain, an entity missing on the network, a declared key missing on-chain. Reads are public mirror GETs; whatever cannot be read is reported, never counted as a match. `--network testnet` or `--network mainnet` (required), `--directory <path>`, `--json`, `--strict` (also fail on warnings), `--sarif <file>`, and `--write [file]` (a byte-stable result, default `apix/check.<network>.json`). Exit codes: 0 matches, 1 blockers (or warnings with `--strict`), 2 the map is invalid or the network is wrong. |
 
+| `apix proof list --network testnet` | Reads proofs back from HCS through the public mirror node (no keys): the proofs on the project's topic (`--topic <id>`, default `proof.topic.<network>` from `apix.yaml`), or, with neither, the projects in the APIX registry. Every message is listed; one that doesn't validate is listed as invalid with the reason. Registry entries are self-claimed, so each shows the account that registered it and is flagged when its topic's submit key isn't that account's key, it has no submit key or an admin key, or it can't be read. `--directory <path>`, `--json`. Exit codes: 0 listed, 2 could not read. See [proof.md](proof.md). |
+
 The [GitHub Action](../README.md#commands) runs `scan`, `map validate` and
 `check` on every pull request and comments once. See [map.md](map.md) for the
 `apix.yaml` format.
@@ -58,10 +60,14 @@ and `HEDERA_PRIVATE_KEY` (and optionally `HEDERA_NETWORK`, which defaults to
 | `apix create-token` | Creates a fungible token with the operator as treasury. `--name`, `--symbol`, `--decimals`, `--supply` (initial supply in the smallest unit), `--max-supply` (caps the supply; without it the supply is infinite), and `--admin-key`, `--supply-key`, `--freeze-key`, `--wipe-key` (each sets that key to the operator key). It prints the token ID, transaction ID and HashScan links. |
 | `apix add hts --create-token --name <name> --symbol <SYMBOL>` | After writing the HTS files, also creates that token (1,000,000 tokens at 8 decimals, with the operator as admin and supply key, so the generated mint route works). `--name` and `--symbol` are required. Without `--create-token`, `add hts --name ... --symbol ...` offers this interactively, only when credentials are set and a terminal is attached. |
 
-On mainnet (`HEDERA_NETWORK=mainnet`), both ask
+| `apix proof init --network testnet` | Creates the project's proof topic on HCS with your account: memo `apix-proof:v1:<project>`, your operator key as submit key (only you can post), and **no admin key**, so nobody, you included, can ever change or delete it. Saves its id in `apix.yaml` (`proof.topic.<network>`) and registers it in the APIX registry. Needs a valid `apix.yaml` (the project name, at most 86 bytes, comes from it). Testnet only for now: there is no APIX registry on mainnet. `--directory <path>`, `--json`. Exit codes: 0 created and registered, 2 could not run. See [proof.md](proof.md). |
+| `apix proof publish --network testnet` | Runs the same checks as `apix verify`, then publishes the result, pass or fail, to the project's proof topic: commit, network, counts and hashes, never paths, messages or code. Confirms it on the mirror node and prints the HashScan link. Refuses uncommitted changes unless `--allow-dirty` (then the proof is "self-reported" instead of "reproducible"), an invalid `apix.yaml`, or a project with no proof topic yet. `--repo` also records origin's public URL (credentials removed), `--directory <path>`, `--json`. Exit codes: 0 published and pass, 1 published and fail, 2 could not run (nothing published). See [proof.md](proof.md). |
+
+On mainnet, `create-token`, `add hts --create-token` (both from
+`HEDERA_NETWORK=mainnet`) and `proof publish --network mainnet` ask
 "This will spend real HBAR on MAINNET. Continue? (y/N)" before doing
 anything. `--yes` skips the question. With no terminal and no `--yes`, they
-refuse and exit 1.
+refuse (exit 1, or 2 for `proof publish`).
 
 ## Needs an AI key
 

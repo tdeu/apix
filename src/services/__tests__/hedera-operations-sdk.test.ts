@@ -168,6 +168,22 @@ describe('hedera-operations (SDK path)', () => {
       fakeExecute(TopicMessageSubmitTransaction.prototype, { topicSequenceNumber: null });
       expect((await service.submitTopicMessage({ topicId: '0.0.77', message: 'hi' })).success).toBe(false);
     });
+
+    it('submitTopicMessage sets a transaction memo when given (HCS-2 "hcs-2:op:0:0")', async () => {
+      const tx = fakeExecute(TopicMessageSubmitTransaction.prototype, { topicSequenceNumber: { toString: () => '1' } });
+      await service.submitTopicMessage({ topicId: '0.0.77', message: 'hi', transactionMemo: 'hcs-2:op:0:0' });
+      expect((tx.built() as TopicMessageSubmitTransaction).transactionMemo).toBe('hcs-2:op:0:0');
+    });
+
+    it('refuses a topic memo or transaction memo over 100 bytes before sending', async () => {
+      const create = fakeExecute(TopicCreateTransaction.prototype, { topicId: TopicId.fromString('0.0.77') });
+      const submit = fakeExecute(TopicMessageSubmitTransaction.prototype, { topicSequenceNumber: { toString: () => '1' } });
+      await expect(service.createTopic({ memo: 'm'.repeat(101) })).rejects.toThrow(/Topic memo is 101 bytes/);
+      await expect(service.submitTopicMessage({ topicId: '0.0.77', message: 'hi', transactionMemo: 'é'.repeat(51) })).rejects.toThrow(/Transaction memo is 102 bytes/);
+      expect(create.built()).toBeUndefined();
+      expect(submit.built()).toBeUndefined();
+      expect((await service.createTopic({ memo: 'm'.repeat(100) })).success).toBe(true);
+    });
   });
 
   describe('contracts', () => {
