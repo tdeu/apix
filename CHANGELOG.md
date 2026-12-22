@@ -4,6 +4,18 @@
 
 ### Added
 
+- `apix scan` warns about hallucinated or squatted Hedera packages (APIX-84):
+  `hedera/unknown-hedera-package` (warning, never a blocker) reports a
+  `package.json` dependency whose name looks like a Hedera package (hedera,
+  hashgraph, hiero, hbar, hashconnect, hashpack) but is not on APIX's list of
+  known Hedera packages: the `@hiero-ledger`, `@hashgraph` and
+  `@hashgraphonline` scopes plus a few names checked on npm
+  (`src/scan/known-packages.ts`). It suggests the closest known name when
+  there is an obvious one. `hedera/moved-hedera-package` (info) points
+  `hedera-agent-kit` to `@hashgraph/hedera-agent-kit` (v4) and `hashconnect`
+  (deprecated by HashPack, shutdown announced for 2026) to
+  `@hashgraph/hedera-wallet-connect`. The list is local: no network at scan time.
+
 - Gemini CLI support (APIX-89): `apix rules` also writes its managed block to
   `GEMINI.md` when the project has a `GEMINI.md` or a `.gemini/` folder (Gemini
   CLI reads `GEMINI.md`, not `AGENTS.md`, by default). Same block and version
