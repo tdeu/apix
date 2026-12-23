@@ -203,11 +203,16 @@ Full reference: [docs/commands.md](docs/commands.md).
   then posts one comment per pull request (updated in place) with a section
   each, and fails the check on blockers from any of the three. The
   `networks` input picks the networks for `check` (default `testnet`;
-  mainnet only when listed; a network the map does not declare is skipped);
-  an unreachable mirror node fails closed. The Action counts blockers and
-  warnings with the same code as `apix verify`, so CI and the CLI agree; the
-  one difference is that CI does not add verify's "no production map"
-  warning to a repo without an `apix.yaml`. The `scan` runs once, however
+  mainnet only when listed; a network the map does not declare is skipped;
+  an empty list is refused); an unreachable mirror node fails closed.
+  `chain: 'false'` skips the chain check on purpose (scan and map validate
+  still run): the comment says "Chain check skipped by configuration", and a
+  skipped chain is never counted as a pass. Use it when CI must not depend
+  on a live network; verify the chain with `apix verify` instead. The
+  Action counts blockers and warnings with the same code as `apix verify`,
+  so CI and the CLI agree; the one difference is that CI does not add
+  verify's "no production map" warning to a repo without an `apix.yaml`.
+  The `scan` runs once, however
   many networks are checked.
   `fail-on: warning` also fails on warnings, `sarif: <path>` writes SARIF
   for code scanning. See

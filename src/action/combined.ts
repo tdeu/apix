@@ -13,6 +13,9 @@ import { findingsTable, ICON } from './comment';
 
 export const CI_MARKER = '<!-- apix-ci -->';
 
+/** Said in the comment and the log when the Action runs with chain: 'false'. Never a pass of the chain. */
+export const CHAIN_SKIPPED = 'Chain check skipped by configuration';
+
 /**
  * Does CI count the "no production map" warning that `apix verify` reports?
  * Not yet: with fail-on: warning it would start failing PRs on every repo that
@@ -32,6 +35,8 @@ export interface Combined {
   /** One per network checked; empty when the map is missing or invalid */
   checks: CheckRun[];
   failOn: 'blocker' | 'warning';
+  /** chain: 'false': the chain step was skipped on purpose. Reported as such, never counted as a pass. */
+  chainSkippedByConfig?: boolean;
 }
 
 export interface Verdict {
@@ -120,9 +125,17 @@ function checkSection(run: CheckRun): string[] {
   return lines;
 }
 
+function chainSkippedSection(): string[] {
+  return [
+    '#### ⛓️ Chain check', '',
+    `⏭️ **${CHAIN_SKIPPED}** (\`chain: false\`). The map was not compared with the chain, so this is not a pass of the chain check. Run \`apix check\` or \`apix verify\` to verify it.`,
+  ];
+}
+
 export function renderCombinedComment(c: Combined, verdict = combinedVerdict(c)): string {
   const head: string[] = [CI_MARKER, '### APIX production check', ''];
-  if (verdict.code === 0) head.push('All clear — nothing blocks this merge. ✅');
+  if (verdict.code === 0 && c.chainSkippedByConfig) head.push(`No blockers in the scan and the map. ✅ ${CHAIN_SKIPPED}: the chain was not verified.`);
+  else if (verdict.code === 0) head.push('All clear — nothing blocks this merge. ✅');
   else head.push(`${ICON.blocker} **Must be fixed before merging:** ${verdict.reasons.join('; ')}.`);
 
   return [
@@ -130,6 +143,7 @@ export function renderCombinedComment(c: Combined, verdict = combinedVerdict(c))
     ...scanSection(c.scan), '',
     ...mapSection(c), '',
     ...c.checks.flatMap(run => [...checkSection(run), '']),
-    '<sub>APIX runs `scan`, `map validate` and `check` on every PR. To accept a reviewed finding, add its id and a reason to `apix.allowlist.json`.</sub>',
+    ...(c.chainSkippedByConfig ? [...chainSkippedSection(), ''] : []),
+    `<sub>APIX runs ${c.chainSkippedByConfig ? '`scan` and `map validate` (`check` is off here)' : '`scan`, `map validate` and `check`'} on every PR. To accept a reviewed finding, add its id and a reason to \`apix.allowlist.json\`.</sub>`,
   ].join('\n');
 }

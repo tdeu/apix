@@ -12,8 +12,8 @@ import { MapStep, CheckStep, NO_MAP_WARNING } from '../../verify/steps';
 import { runVerify, verifyExitCode } from '../../verify';
 import { HederaAdapter } from '../../adapters/hedera';
 import { project, respond, MAP, MAP_TWO_NETWORKS, matchingAdapter, mismatchAdapter, breakingAdapter } from '../../verify/__fixtures__/chain';
-import { Combined, combinedVerdict, renderCombinedComment, CI_MARKER } from '../combined';
-import { buildCombined, parseNetworks } from '../run';
+import { Combined, combinedVerdict, renderCombinedComment, CI_MARKER, CHAIN_SKIPPED } from '../combined';
+import { buildCombined, parseNetworks, parseChain } from '../run';
 
 const summary = (blocker = 0, warning = 0, info = 0): ScanSummary => ({ blocker, warning, info });
 const finding = (severity: Finding['severity'], over: Partial<Finding> = {}): Finding => ({
@@ -159,6 +159,68 @@ describe('parseNetworks', () => {
 
   it('refuses anything but testnet or mainnet, like apix verify --network', () => {
     expect(() => parseNetworks('testnet,previewnet')).toThrow(/"testnet" and\/or "mainnet", not "previewnet"/);
+  });
+
+  it('refuses an empty list instead of checking no chain without saying so, and points to chain: false', () => {
+    expect(() => parseNetworks('')).toThrow(/lists no network.*chain: 'false'/);
+    expect(() => parseNetworks(' , ')).toThrow(/lists no network/);
+  });
+});
+
+describe('parseChain', () => {
+  it('defaults to true (users keep the chain check)', () => {
+    expect(parseChain(undefined)).toBe(true);
+    expect(parseChain('true')).toBe(true);
+  });
+
+  it('is false only when set to false', () => {
+    expect(parseChain('false')).toBe(false);
+  });
+
+  it('refuses anything else rather than guessing', () => {
+    for (const raw of ['', 'no', 'False', '0']) expect(() => parseChain(raw)).toThrow(/"true" or "false"/);
+  });
+});
+
+describe('chain: false (the chain step skipped by configuration)', () => {
+  const noFetch = () => new HederaAdapter({ network: 'testnet', sleep: async () => {}, fetchImpl: async () => { throw new Error('the chain must not be read'); } });
+
+  it('runs scan and map validate, reads nothing from the chain, and says so in the comment', async () => {
+    const dir = project({ 'apix.yaml': MAP });
+    const combined = await buildCombined(dir, ['testnet'], 'blocker', { chain: false, adapter: noFetch });
+    expect(combined.checks).toEqual([]);
+    expect(combined.chainSkippedByConfig).toBe(true);
+    expect(combined.map.present).toBe(true);
+    expect('findings' in combined.scan).toBe(true);
+    const body = renderCombinedComment(combined);
+    expect(body).toContain(CHAIN_SKIPPED);
+    expect(body).toContain('Chain check skipped by configuration');
+    expect(body).toContain('not a pass of the chain check');
+    // never the "all clear" a verified chain gets
+    expect(body).not.toContain('All clear');
+    expect(body).not.toMatch(/The chain matches the map/);
+  });
+
+  it('still fails on scan or map blockers', async () => {
+    const dir = project({ 'apix.yaml': 'apix: 1\nproject: p\n' });
+    const combined = await buildCombined(dir, ['testnet'], 'blocker', { chain: false, adapter: noFetch });
+    const v = combinedVerdict(combined);
+    expect(v.code).toBe(1);
+    expect(renderCombinedComment(combined, v)).toContain(CHAIN_SKIPPED);
+  });
+
+  it('says the chain was skipped even without an apix.yaml', async () => {
+    const dir = project({ 'src/a.ts': 'export const a = 1;\n' });
+    const body = renderCombinedComment(await buildCombined(dir, ['testnet'], 'blocker', { chain: false }));
+    expect(body).toContain(CHAIN_SKIPPED);
+  });
+
+  it('is off by default: the same project gets its chain checked', async () => {
+    const dir = project({ 'apix.yaml': MAP });
+    const combined = await buildCombined(dir, ['testnet'], 'blocker', { adapter: () => matchingAdapter() });
+    expect(combined.chainSkippedByConfig).toBeUndefined();
+    expect(combined.checks.map(c => c.network)).toEqual(['testnet']);
+    expect(renderCombinedComment(combined)).not.toContain(CHAIN_SKIPPED);
   });
 });
 

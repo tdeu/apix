@@ -1,0 +1,50 @@
+# APIX's own production map: the real testnet accounts, token and contract
+# from APIX's testnet proof run (docs/testnet-proof.json), described as they
+# actually are. Based on docs/examples/proof-app.apix.yaml.
+#
+#   npx apix map validate              # reviews this map for authority risks
+#   npx apix verify --network testnet  # scan + map + chain (read-only)
+#
+# The GitHub Action on this repo runs with chain: 'false' (see
+# .github/workflows/apix-scan.yml), so the chain is verified with
+# `apix verify` here, not on every PR.
+apix: 1
+project: apix
+networks: [testnet]
+
+holders:
+  # APIX's testnet operator: ran the proof and holds the token's admin and supply keys.
+  operator: { kind: service, account: { testnet: 0.0.10780747 } }
+  # The account the proof transferred APIXP to.
+  recipient: { kind: person, account: { testnet: 0.0.10777128 } }
+
+tokens:
+  APIXP:
+    id: { testnet: 0.0.10783823 }
+    # The values APIXP was created with (the chain is the referee for these).
+    symbol: APIXP
+    type: fungible
+    decimals: 2
+    supply_type: infinite
+    treasury: operator
+    # As created in the proof: the operator holds admin and supply; nothing else is set.
+    keys:
+      admin: operator
+      supply: operator
+      kyc: none
+      freeze: none
+      wipe: none
+      pause: none
+      fee_schedule: none
+      metadata: none
+
+contracts:
+  StringStore:
+    id: { testnet: 0.0.10783827 }
+    # Deployed without an admin key and not behind a proxy: immutable.
+    admin_key: none
+    upgrade: none
+
+proof:
+  topic:
+    testnet: 0.0.11997790

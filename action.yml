@@ -12,6 +12,9 @@ inputs:
   networks:
     description: "Comma-separated networks for apix check when apix.yaml exists (e.g. 'testnet' or 'testnet,mainnet'). mainnet only runs when listed; a network the map does not declare is skipped; anything but testnet/mainnet fails the job."
     default: testnet
+  chain:
+    description: "'true' (default) runs apix check against the chain when apix.yaml exists. 'false' skips it on purpose: the comment says 'Chain check skipped by configuration' and the chain is never counted as passed. scan and map validate still run; networks is then ignored."
+    default: 'true'
   fail-on:
     description: "blocker (default) or warning: the level that fails the check"
     default: blocker
@@ -48,6 +51,7 @@ runs:
       env:
         APIX_DIR: ${{ github.workspace }}/${{ inputs.directory }}
         APIX_NETWORKS: ${{ inputs.networks }}
+        APIX_CHAIN: ${{ inputs.chain }}
         APIX_FAIL_ON: ${{ inputs.fail-on }}
         APIX_COMMENT: ${{ inputs.comment }}
         APIX_SARIF: ${{ inputs.sarif && format('{0}/{1}', github.workspace, inputs.sarif) || '' }}

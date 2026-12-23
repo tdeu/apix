@@ -195,6 +195,7 @@ describe('the gate before an edit: generic secrets (APIX-79, part 3)', () => {
 
 describe('the hard stop: ask before an irreversible token decision', () => {
   const CREATE = (sym: string, dec: number, extra = '') =>
+    // apix-ignore: test fixture that creates tokens on purpose
     `import { TokenCreateTransaction } from '@hiero-ledger/sdk';\nconst tx = new TokenCreateTransaction().setTokenSymbol("${sym}").setDecimals(${dec})${extra};\n`;
   const withMap = (root: string, body: string) => fs.writeFileSync(path.join(root, 'apix.yaml'), body);
   const REWARD_6 = `apix: 1\nproject: p\nnetworks: [testnet]\nholders:\n  op: { kind: service, account: { testnet: 0.0.1 } }\ntokens:\n  REWARD:\n    id: { testnet: 0.0.2 }\n    symbol: REWARD\n    decimals: 6\n`;
