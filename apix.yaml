@@ -44,3 +44,7 @@ contracts:
     # Deployed without an admin key and not behind a proxy: immutable.
     admin_key: none
     upgrade: none
+
+proof:
+  topic:
+    testnet: 0.0.11997790
