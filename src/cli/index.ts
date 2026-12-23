@@ -702,7 +702,7 @@ program
   .option('--hooks', 'Install the Claude Code hooks even if the project has no .claude/ folder yet')
   .option('--skip-hooks', 'Do not install the Claude Code hooks')
   .option('--remove-hooks', 'Remove APIX\'s Claude Code hooks (leaves your own hooks alone)')
-  .addHelpText('after', '\nHooks (Claude Code): before an edit, refuse one that writes a private key into code or a secret into a public variable; after an edit, tell the agent what apix scan found in that file. They run the APIX installed in the project and never block the session if APIX is missing.')
+  .addHelpText('after', '\nHooks (Claude Code): before an edit, refuse one that writes a private key or another prefixed secret (AWS, Stripe live, GitHub, Slack, Anthropic, OpenAI, Google API keys, PEM keys, database URLs with a password) into code, or a secret into a public variable; after an edit, tell the agent what apix scan found in that file. They run the APIX installed in the project and never block the session if APIX is missing.')
   .action(async (options) => {
     try {
       const path = require('path');

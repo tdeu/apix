@@ -24,6 +24,8 @@ import { MAP_FILENAMES, loadMap } from '../map/parse';
 import { ProductionMap, MapToken } from '../map/schema';
 import { tokenDecisions, TokenDecisions } from '../scan/rules/agent-run';
 import { buildBrief } from './brief';
+import { findGenericSecret } from './generic-secrets';
+import { maskValue } from '../utils/secrets';
 
 const JS_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 
@@ -72,9 +74,15 @@ export function preToolUseVerdict(input: HookInput): string | null {
     return `APIX blocked this edit: ${publicSecret[0]} uses a public prefix, so its value would ship to every visitor's browser. ` +
       'Use a name without the public prefix and read it only in server code (API route or server action).';
   }
-  if (!isPrivateEnvFile(filePath) && (DER_PRIVATE_KEY.test(text) || RAW_KEY_ASSIGNMENT.test(text))) {
+  if (isPrivateEnvFile(filePath)) return null;
+  if (DER_PRIVATE_KEY.test(text) || RAW_KEY_ASSIGNMENT.test(text)) {
     return `APIX blocked this edit: it writes a private key into ${filePath || 'a file'}. ` +
       'Keys belong in a server-side environment variable (.env.local, never committed) or a key store; read them with process.env in server code.';
+  }
+  const secret = findGenericSecret(text, filePath);
+  if (secret) {
+    return `APIX blocked this edit: it writes ${/^[AEIOU]/i.test(secret.name) ? 'an' : 'a'} ${secret.name} (${maskValue(secret.value)}) into ${filePath || 'a file'}. ` +
+      'Secrets belong in a server-side environment variable (.env.local, never committed) or a secret store; read them with process.env in server code.';
   }
   return null;
 }
