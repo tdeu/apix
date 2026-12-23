@@ -16,6 +16,8 @@ explain Hedera concepts and help you choose an integration.
 testnet and verified on the mirror node. The IDs, links and fees are in
 [docs/TESTNET_PROOF.md](docs/TESTNET_PROOF.md).
 
+APIX verifies itself: [proofs on Hedera testnet](https://hashscan.io/testnet/topic/0.0.11997790) (`apix proof publish`, see [docs/proof.md](docs/proof.md)).
+
 What changed in 2.1 and why: [docs/REVIVAL_2.1.md](docs/REVIVAL_2.1.md).
 
 Repository: [github.com/tdeu/apix](https://github.com/tdeu/apix)
