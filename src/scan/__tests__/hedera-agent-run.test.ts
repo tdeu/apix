@@ -204,12 +204,14 @@ describe('hedera/open-mint', () => {
 // --- Rule 3: hedera/token-create-contradicts-map ------------------------------
 
 describe('hedera/token-create-contradicts-map', () => {
-  const code = `import { TokenCreateTransaction } from '@hiero-ledger/sdk';
-const tx = new TokenCreateTransaction()
-  .setTokenSymbol("SYMBOL")
-  .setDecimals(DEC)
-  .execute(client);
-`;
+  const code = [
+    "import { TokenCreateTransaction } from '@hiero-ledger/sdk';",
+    'const tx = new TokenCreateTransaction()',
+    // apix-ignore: test fixture that creates tokens on purpose
+    '  .setTokenSymbol("SYMBOL")',
+    '  .setDecimals(DEC)',
+    '  .execute(client);',
+  ].join('\n') + '\n';
   it('blocks on a decimals that contradicts the map, at the setDecimals line', () => {
     const create = code.replace('SYMBOL', 'REWARD').replace('DEC', '0');
     const found = findings(project({ 'apix.yaml': MAP, 'scripts/create.ts': create })).filter(f => f.rule === 'hedera/token-create-contradicts-map');
