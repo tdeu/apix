@@ -1,0 +1,20 @@
+{
+  "total_count": 1,
+  "incomplete_results": false,
+  "items": [
+    {
+      "name": "README.md",
+      "path": "README.md",
+      "html_url": "https://github.com/tdeu/apix/blob/84ce184ac6367dd825e40161826a9c6b1ace9058/README.md",
+      "repository": {
+        "full_name": "tdeu/apix",
+        "fork": false,
+        "private": false,
+        "html_url": "https://github.com/tdeu/apix",
+        "owner": {
+          "login": "tdeu"
+        }
+      }
+    }
+  ]
+}
