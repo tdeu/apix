@@ -4,6 +4,14 @@
 
 ### Added
 
+- The GitHub Action has a `chain` input (APIX-98). `chain: 'false'` runs
+  `scan` and `map validate` and skips the chain check on purpose: the PR
+  comment and the job log say "Chain check skipped by configuration", and a
+  skipped chain is never counted as a pass. The default stays `'true'`.
+  An empty `networks` input is now refused (before, it checked no chain
+  without saying so); use `chain: 'false'` instead. APIX's own workflow uses
+  it, so APIX's PRs do not depend on testnet.
+
 - The Claude Code PreToolUse hook also blocks high-confidence generic
   secrets written into code (APIX-79, part 3; gitleaks in the Action and in
   `apix scan`, parts 1 and 2, come separately): AWS access key IDs
