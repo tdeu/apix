@@ -1,5 +1,9 @@
 # APIX
 
+<!-- apix:badge -->
+[![APIX verified on testnet, proof #1 of 2026-12-23](https://img.shields.io/badge/APIX-verified%20%C2%B7%20testnet-green)](https://hashscan.io/testnet/transaction/1798022284.518205818/message)
+<!-- /apix:badge -->
+
 Published as apix-hedera from 2.1.1 (earlier versions: apix-ai).
 
 **A CLI that adds working Hedera integrations to a Next.js app.**

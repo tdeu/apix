@@ -7,6 +7,7 @@ import { DER_PRIVATE_PREFIXES } from '../../scan/rules/secrets';
 import { publishProof, initProject } from '../publish';
 import { formatPublish, formatInit, formatProofList, formatRegistryList, consensusDate } from '../report';
 import { listProofs, listRegistry } from '../read';
+import { badgeFor } from '../badge';
 import { PROOF_REGISTRY, registryFor } from '../registry';
 import { Ledger, stubTransport, gitRepo } from '../__fixtures__/ledger';
 
@@ -55,6 +56,24 @@ describe('report', () => {
   it('a failing publish says the failing result is on HCS too', async () => {
     const out = await published({}, mismatchAdapter()).run();
     expect(strip(formatPublish(out, 'testnet'))).toMatch(/FAIL, 2 blocker\(s\).*on HCS too/);
+  });
+
+  it('a clean pass ends with the badge Markdown, linked to the message on HashScan (APIX-46)', async () => {
+    const out = await published({}).run();
+    const badge = badgeFor({ proof: out.proof, sequence: out.receipt.sequenceNumber as number, consensusTimestamp: out.receipt.consensusTimestamp, network: 'testnet' });
+    expect(badge.qualifies).toBe(true);
+    const text = strip(formatPublish(out, 'testnet', badge));
+    const link = `https://hashscan.io/testnet/transaction/${out.receipt.consensusTimestamp}/message`;
+    expect(text).toContain(`proof       ${link} (message #1)`);
+    expect(text.trimEnd().endsWith(`(https://img.shields.io/badge/APIX-verified%20%C2%B7%20testnet-green)](${link})`)).toBe(true);
+  });
+
+  it('a failing publish prints no badge, and why', async () => {
+    const out = await published({}, mismatchAdapter()).run();
+    const badge = badgeFor({ proof: out.proof, sequence: out.receipt.sequenceNumber as number, consensusTimestamp: out.receipt.consensusTimestamp, network: 'testnet' });
+    const text = strip(formatPublish(out, 'testnet', badge));
+    expect(text).toMatch(/No badge: the latest proof #1 .* is a FAIL with 2 blocker\(s\)/);
+    expect(text).not.toContain('img.shields.io');
   });
 
   it('lists proofs and registry entries, invalid ones included', async () => {

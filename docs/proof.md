@@ -11,12 +11,14 @@ apix proof init --network testnet        # once: create the topic, register it
 git add apix.yaml && git commit -m "chore: proof topic"
 apix proof publish --network testnet     # each time: check, publish, print the link
 apix proof list --network testnet        # read back (no keys)
+apix proof badge --readme                # README badge for the latest proof (no keys)
 ```
 
 `init` and `publish` need `HEDERA_ACCOUNT_ID` and `HEDERA_PRIVATE_KEY` and
 spend a little HBAR (a topic creation, then one message per proof). On
 mainnet they ask for a confirmation, or take `--yes`. `init` is testnet-only
-for now: there is no APIX registry on mainnet yet. `list` needs no keys.
+for now: there is no APIX registry on mainnet yet. `list` and `badge` need
+no keys.
 
 ## Two kinds of topic
 
@@ -138,6 +140,50 @@ compared the map with the chain at the proof's consensus time, and a later
 run compares it with the chain as it is then. A key rotated since will
 change the chain counts, which is the point of re-running.
 
+## Badge
+
+`apix proof badge` reads the latest proof on the project's topic (public
+mirror reads, no keys) and prints a README badge linked to that proof on
+HashScan. `apix proof publish` prints the same badge at the end when the
+proof it published qualifies.
+
+```
+[![APIX verified on testnet, proof #1 of 2026-12-23](https://img.shields.io/badge/APIX-verified%20%C2%B7%20testnet-green)](https://hashscan.io/testnet/transaction/1798022284.518205818/message)
+```
+
+- The image is a static [shields.io](https://shields.io) badge: no server of
+  ours. The alt text gives the proof's number and date.
+- The link is the proof's message on HashScan:
+  `https://hashscan.io/<network>/transaction/<consensus timestamp>/message`,
+  the Message tab of the submit transaction (topic, sequence number and
+  content). HashScan has no per-message page under `/topic/<id>`; the topic
+  page, with every proof, is `https://hashscan.io/<network>/topic/<id>`.
+- Only a **passing, reproducible** latest proof gets a badge (`attested`
+  too, once it exists). A failing latest proof, a self-reported pass, a
+  latest message that is not a valid proof, or a topic a reader should not
+  trust (no submit key, an admin key, deleted, wrong memo) gets none, and the
+  command says why. An older pass is never used instead of the latest proof.
+- The badge is static: it shows the proof it was made from. Re-run
+  `apix proof badge --readme` after each `apix proof publish`.
+
+Options: `--network <testnet|mainnet>` (default: the only network with a
+proof topic in `apix.yaml`), `--topic <id>` (default:
+`proof.topic.<network>`; needs `--network`), `--directory <path>`, `--json`.
+
+`--readme` writes the badge into `README.md` between two markers:
+
+```
+<!-- apix:badge -->
+[![APIX verified on ...](...)](...)
+<!-- /apix:badge -->
+```
+
+The first run adds the block under the first heading (at the top when there
+is no heading); later runs replace what is between the markers. Every byte
+outside the block stays as it was. When the latest proof gets no badge,
+`README.md` is not changed: an older badge already there still points at
+the older proof, so update or remove it.
+
 ## Exit codes
 
 | Command | 0 | 1 | 2 |
@@ -145,6 +191,7 @@ change the chain counts, which is the point of re-running.
 | `apix proof publish` | Published, result pass | Published, result fail | Could not run; nothing was published |
 | `apix proof init` | Topic created (or already there) and registered | | Could not run, or refused |
 | `apix proof list` | Listed (invalid messages are listed as invalid) | | Could not read |
+| `apix proof badge` | Badge printed (or written to `README.md`) | The latest proof gets no badge; the reason is printed | Could not run: no proof on the topic, no topic, or it could not be read |
 
 Every write is confirmed on the mirror node before it is reported. If the
 mirror node does not show a transaction within 60 seconds, the command fails

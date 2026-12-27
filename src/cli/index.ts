@@ -1005,11 +1005,14 @@ proofCommand
       const out = await publishProof(options.directory, {
         network, apixVersion: packageJson.version, repo: Boolean(options.repo), allowDirty: Boolean(options.allowDirty), yes: Boolean(options.yes),
       });
+      const { badgeFor } = await import('../attest/badge');
+      const badge = badgeFor({ proof: out.proof, sequence: out.receipt.sequenceNumber as number, consensusTimestamp: out.receipt.consensusTimestamp, network });
       if (options.json) {
-        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-publish', network, proof: out.proof, message: out.text, receipt: out.receipt }, null, 2) + '\n');
+        const badgeJson = badge.qualifies ? { badge: badge.badge } : { badge: null, noBadgeReason: badge.reason };
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-publish', network, proof: out.proof, message: out.text, receipt: out.receipt, ...badgeJson }, null, 2) + '\n');
       } else {
         const { formatPublish } = await import('../attest/report');
-        console.log(formatPublish(out, network));
+        console.log(formatPublish(out, network, badge));
       }
       process.exit(out.proof.result === 'pass' ? 0 : 1);
     } catch (error: any) {
@@ -1059,6 +1062,37 @@ proofCommand
       process.exit(0);
     } catch (error: any) {
       proofFailed('list', options, error);
+    }
+  });
+
+proofCommand
+  .command('badge')
+  .description('Print a README badge for the latest proof on your proof topic, linked to it on HashScan (public mirror reads, no keys)')
+  .option('-d, --directory <path>', 'Directory holding apix.yaml (and README.md for --readme)', '.')
+  .option('--network <network>', 'testnet or mainnet (default: the only network with a proof topic in apix.yaml)')
+  .option('--topic <id>', 'The proof topic to read (default: proof.topic.<network> from apix.yaml; needs --network)')
+  .option('--readme', 'Write the badge into README.md between <!-- apix:badge --> and <!-- /apix:badge --> (added under the first heading, replaced on later runs)')
+  .option('--json', 'Print the result as JSON')
+  .addHelpText('after', '\nOnly a passing, reproducible proof gets a badge: a failing or self-reported latest proof gets none, and the reason is printed. The badge is a static shields.io image. See docs/proof.md.\nExit codes: 0 = badge printed (or written); 1 = the latest proof gets no badge; 2 = could not run (no proof on the topic, or it could not be read).')
+  .action(async (options) => {
+    try {
+      const network = options.network === undefined ? undefined : proofNetwork(options.network);
+      const { proofBadge } = await import('../attest/badge');
+      const out = await proofBadge(options.directory, { network, topic: options.topic, readme: Boolean(options.readme) });
+      if (options.json) {
+        const { latest, result } = out;
+        const proof = latest.parsed.valid
+          ? { sequence: latest.sequence, consensusTimestamp: latest.consensusTimestamp, result: latest.parsed.value.result, trust: latest.parsed.value.trust, commit: latest.parsed.value.commit }
+          : { sequence: latest.sequence, consensusTimestamp: latest.consensusTimestamp, invalid: latest.parsed.reason };
+        const badgeJson = result.qualifies ? { badge: result.badge } : { badge: null, noBadgeReason: result.reason };
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-badge', network: out.network, topicId: out.list.topic.topicId, flags: out.list.flags, proof, ...badgeJson, ...(out.readme ? { readme: out.readme } : {}) }, null, 2) + '\n');
+      } else {
+        const { formatBadge } = await import('../attest/report');
+        console.log(formatBadge(out.list, out.latest, out.result, out.network, options.readme ? out.readme ?? { file: 'README.md', action: 'unchanged' } : undefined));
+      }
+      process.exit(out.exitCode);
+    } catch (error: any) {
+      proofFailed('badge', options, error);
     }
   });
 

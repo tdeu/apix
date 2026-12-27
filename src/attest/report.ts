@@ -1,12 +1,14 @@
 // src/attest/report.ts
 //
-// Text output of `apix proof init | publish | list`. Public data only: ids,
+// Text output of `apix proof init | publish | list | badge`. Public data only: ids,
 // hashes, counts and links; never a key.
 
 import chalk from 'chalk';
 import { NetworkName } from '../map/schema';
-import { InitOutcome, PublishOutcome, PublishReceipt } from './publish';
-import { ProofList, RegistryList } from './read';
+import type { BadgeResult, ReadmeAction } from './badge';
+import { hashscanMessage } from './links';
+import type { InitOutcome, PublishOutcome, PublishReceipt } from './publish';
+import { ListedProof, ProofList, RegistryList } from './read';
 
 /** 1791984298.930227104 -> 2026-10-04T12:04:58Z */
 export function consensusDate(timestamp: string): string {
@@ -40,7 +42,36 @@ export function formatInit(out: InitOutcome, network: NetworkName): string {
   return lines.join('\n');
 }
 
-export function formatPublish(out: PublishOutcome, network: NetworkName): string {
+/** The badge part of `proof publish` and `proof badge`: the Markdown, or why there is none */
+export function formatBadgeResult(result: BadgeResult): string {
+  if (!result.qualifies) return chalk.yellow(`No badge: ${result.reason}`);
+  return [
+    'README badge (`apix proof badge --readme` writes it into README.md):',
+    '',
+    result.badge.markdown,
+  ].join('\n');
+}
+
+export function formatBadge(list: ProofList, latest: ListedProof, result: BadgeResult, network: NetworkName, readme?: { file: string; action: ReadmeAction }): string {
+  const lines = [
+    `Latest proof on topic ${list.topic.topicId} (${network}): #${latest.sequence}, ${consensusDate(latest.consensusTimestamp)}`,
+    `  HashScan    ${hashscanMessage(network, latest.consensusTimestamp)}`,
+    '',
+  ];
+  if (!result.qualifies) {
+    lines.push(formatBadgeResult(result));
+    if (readme) lines.push(chalk.yellow(`${readme.file} was not changed. If it still shows an older badge, that badge is no longer the latest verification.`));
+    return lines.join('\n');
+  }
+  lines.push(result.badge.markdown);
+  if (readme) {
+    const done = { added: 'added under the first heading', replaced: 'replaced', unchanged: 'already up to date, not changed' }[readme.action];
+    lines.push('', chalk.green(`✅ ${readme.file}: badge block ${done}.`));
+  }
+  return lines.join('\n');
+}
+
+export function formatPublish(out: PublishOutcome, network: NetworkName, badge?: BadgeResult): string {
   const { proof, receipt, verify } = out;
   const b = verify.verdict.blockers;
   const head = proof.result === 'pass'
@@ -57,11 +88,13 @@ export function formatPublish(out: PublishOutcome, network: NetworkName): string
     `  message     #${receipt.sequenceNumber} on topic ${receipt.topicId} (${Buffer.byteLength(out.text)} bytes, confirmed on the mirror node)`,
     ...receiptLines(receipt),
     `  topic       ${receipt.topicUrl}`,
+    `  proof       ${hashscanMessage(network, receipt.consensusTimestamp)} (message #${receipt.sequenceNumber})`,
     '',
     proof.trust === 'reproducible'
       ? `Anyone can reproduce it: check out ${proof.commit.slice(0, 12)}, run \`apix verify --network ${network}\`, and compare (docs/proof.md).`
       : 'Self-reported: it describes files that are not in any commit, so nobody else can reproduce it.',
   ];
+  if (badge) lines.push('', formatBadgeResult(badge));
   return lines.join('\n');
 }
 
