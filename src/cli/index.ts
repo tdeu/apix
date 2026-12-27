@@ -1088,7 +1088,7 @@ proofCommand
         process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'proof-badge', network: out.network, topicId: out.list.topic.topicId, flags: out.list.flags, proof, ...badgeJson, ...(out.readme ? { readme: out.readme } : {}) }, null, 2) + '\n');
       } else {
         const { formatBadge } = await import('../attest/report');
-        console.log(formatBadge(out.list, out.latest, out.result, out.network, options.readme ? out.readme ?? { file: 'README.md', action: 'unchanged' } : undefined));
+        console.log(formatBadge(out.list, out.latest, out.result, out.network, out.readme));
       }
       process.exit(out.exitCode);
     } catch (error: any) {

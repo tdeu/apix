@@ -9,11 +9,14 @@
   static shields.io image, "APIX | verified · <network>", linked to the proof's
   message on HashScan (`/transaction/<consensus timestamp>/message`), with the
   proof's number and date in the alt text. Only a passing, reproducible proof
-  gets a badge: a failing or self-reported latest proof, an invalid latest
-  message or an untrustworthy topic gets none, and the reason is printed
-  (exit 1). `--readme` writes it into `README.md` between
+  gets a badge, and only for a network its chain check ran on: a failing or
+  self-reported latest proof, a pass that did not check that network, an
+  invalid latest message or an untrustworthy topic gets none, and the reason
+  is printed (exit 1). `--readme` writes it into `README.md` between
   `<!-- apix:badge -->` and `<!-- /apix:badge -->`, under the first heading
-  the first time and in place after that; the rest of the file is unchanged.
+  the first time and in place after that, and removes the block (markers
+  included) when the latest proof gets no badge; the rest of the file is
+  unchanged.
   No proof on the topic exits 2. `apix proof publish` now also prints the
   proof's message link and, when it qualifies, the badge. APIX's own README
   shows the badge for its testnet proof #1.

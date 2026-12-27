@@ -60,12 +60,16 @@ export function formatBadge(list: ProofList, latest: ListedProof, result: BadgeR
   ];
   if (!result.qualifies) {
     lines.push(formatBadgeResult(result));
-    if (readme) lines.push(chalk.yellow(`${readme.file} was not changed. If it still shows an older badge, that badge is no longer the latest verification.`));
+    if (readme) {
+      lines.push(readme.action === 'removed'
+        ? chalk.yellow(`${readme.file}: badge block removed (markers included), since it no longer shows the latest verification. The rest of the file is unchanged.`)
+        : `${readme.file} has no badge block: not changed.`);
+    }
     return lines.join('\n');
   }
   lines.push(result.badge.markdown);
   if (readme) {
-    const done = { added: 'added under the first heading', replaced: 'replaced', unchanged: 'already up to date, not changed' }[readme.action];
+    const done = { added: 'added under the first heading', replaced: 'replaced', removed: 'removed', unchanged: 'already up to date, not changed' }[readme.action];
     lines.push('', chalk.green(`✅ ${readme.file}: badge block ${done}.`));
   }
   return lines.join('\n');

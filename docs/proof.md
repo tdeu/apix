@@ -159,10 +159,13 @@ proof it published qualifies.
   content). HashScan has no per-message page under `/topic/<id>`; the topic
   page, with every proof, is `https://hashscan.io/<network>/topic/<id>`.
 - Only a **passing, reproducible** latest proof gets a badge (`attested`
-  too, once it exists). A failing latest proof, a self-reported pass, a
-  latest message that is not a valid proof, or a topic a reader should not
-  trust (no submit key, an admin key, deleted, wrong memo) gets none, and the
-  command says why. An older pass is never used instead of the latest proof.
+  too, once it exists), and only for a network its chain check ran on: the
+  badge for `<network>` needs `<network>` in the proof's `networks`. A
+  failing latest proof, a self-reported pass, a pass that did not check the
+  chain on that network, a latest message that is not a valid proof, or a
+  topic a reader should not trust (no submit key, an admin key, deleted,
+  wrong memo) gets none, and the command says why. An older pass is never
+  used instead of the latest proof.
 - The badge is static: it shows the proof it was made from. Re-run
   `apix proof badge --readme` after each `apix proof publish`.
 
@@ -181,8 +184,9 @@ proof topic in `apix.yaml`), `--topic <id>` (default:
 The first run adds the block under the first heading (at the top when there
 is no heading); later runs replace what is between the markers. Every byte
 outside the block stays as it was. When the latest proof gets no badge,
-`README.md` is not changed: an older badge already there still points at
-the older proof, so update or remove it.
+`--readme` removes the block, markers included, so the README never shows a
+verification that is no longer the latest; every other byte stays (the blank
+lines around the block too). The next qualifying run adds it back.
 
 ## Exit codes
 

@@ -12,7 +12,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { MirrorClient, FetchLike } from '../../adapters/hedera/mirror';
 import { MAP as BASE_MAP, respond } from '../../verify/__fixtures__/chain';
-import { BADGE_BEGIN, BADGE_END, badgeFor, latestBadge, mergeBadgeBlock, proofBadge, shieldsBadgeUrl, shieldsSegment } from '../badge';
+import { BADGE_BEGIN, BADGE_END, badgeFor, latestBadge, mergeBadgeBlock, proofBadge, removeBadgeBlock, shieldsBadgeUrl, shieldsSegment } from '../badge';
 import { parseProof, ProofMessage } from '../format';
 import { ProofError } from '../git';
 import { listProofs } from '../read';
@@ -127,6 +127,22 @@ describe('badgeFor', () => {
     const { proof, consensusTimestamp } = apixProof();
     expect(badgeFor({ proof: { ...proof, trust: 'attested' }, sequence: 1, consensusTimestamp, network: 'testnet' }).qualifies).toBe(true);
   });
+
+  it('no badge for a network the chain was not checked on', () => {
+    // APIX's recorded proof checked testnet only: no mainnet badge from it
+    const { proof, consensusTimestamp } = apixProof();
+    expect(proof.networks).toEqual(['testnet']);
+    expect(badgeFor({ proof, sequence: 1, consensusTimestamp, network: 'mainnet' })).toEqual({
+      qualifies: false, reason: expect.stringContaining('the chain was not checked on mainnet (it checked testnet)'),
+    });
+  });
+
+  it('no badge for a pass whose chain check did not run at all', async () => {
+    // DERIVED: APIX's proof #1 re-encoded with no network checked (it still validates)
+    const page = apixPageWith(p => { p.networks = []; p.summary = { ...(p.summary as object), check: {} }; });
+    const { result } = latestBadge(await listProofs(mirrorFor(apixRoutes(page)), APIX_TOPIC), 'testnet');
+    expect(result).toEqual({ qualifies: false, reason: expect.stringContaining('the chain was not checked on testnet (it checked no network)') });
+  });
 });
 
 describe('latestBadge (recorded topics)', () => {
@@ -206,6 +222,16 @@ describe('mergeBadgeBlock', () => {
   it('refuses a lone marker or two blocks instead of guessing', () => {
     expect(() => mergeBadgeBlock(`# T\n${BADGE_BEGIN}\nx\n`, 'B')).toThrow(ProofError);
     expect(() => mergeBadgeBlock(`${block('a')}\n${block('b')}\n`, 'B')).toThrow(/more than one/);
+    expect(() => removeBadgeBlock(`# T\n${BADGE_END}\n`)).toThrow(ProofError);
+  });
+
+  it('removeBadgeBlock takes out exactly the markers and what is between them', () => {
+    const before = '# T\r\n\r\n';
+    const after = '\r\n\r\nSome text.  \r\n';
+    const { content, action } = removeBadgeBlock(before + block('old', '\r\n') + after);
+    expect(action).toBe('removed');
+    expect(content).toBe(before + after);
+    expect(removeBadgeBlock('# T\n\ntext\n')).toEqual({ content: '# T\n\ntext\n', action: 'unchanged' });
   });
 });
 
@@ -231,12 +257,39 @@ describe('proofBadge (the command flow)', () => {
     expect(fs.readFileSync(path.join(dir, 'README.md'), 'utf8')).toBe(written);
   });
 
-  it('no badge: exit 1, and README.md is not touched', async () => {
-    const readme = '# apix\n';
+  it('no badge with --readme: exit 1, the existing block is removed (markers included), every other byte kept', async () => {
+    const readme = '# apix\n\nIntro.\n\n## Install\n';
     const dir = tmpDir({ 'apix.yaml': MAP, 'README.md': readme });
-    // DERIVED: APIX's proof #1 re-encoded as self-reported
+    const file = path.join(dir, 'README.md');
+
+    // A passing proof first: the block goes in
+    await proofBadge(dir, { mirror: () => mirrorFor(apixRoutes()), readme: true });
+    const withBadge = fs.readFileSync(file, 'utf8');
+    const begin = withBadge.indexOf(BADGE_BEGIN);
+    const end = withBadge.indexOf(BADGE_END) + BADGE_END.length;
+    expect(begin).toBeGreaterThan(0);
+
+    // DERIVED: then the latest proof is self-reported: the block comes out
     const page = apixPageWith(p => { p.dirty = true; p.trust = 'self-reported'; });
     const out = await proofBadge(dir, { mirror: () => mirrorFor(apixRoutes(page)), readme: true });
+    expect(out.exitCode).toBe(1);
+    expect(out.readme).toEqual({ file: 'README.md', action: 'removed' });
+    const removed = fs.readFileSync(file, 'utf8');
+    expect(removed).toBe(withBadge.slice(0, begin) + withBadge.slice(end));
+    expect(removed).not.toContain('apix:badge');
+    expect(removed).not.toContain('img.shields.io');
+
+    // Run again: nothing left to remove, the file is not touched
+    const again = await proofBadge(dir, { mirror: () => mirrorFor(apixRoutes(page)), readme: true });
+    expect(again.readme).toEqual({ file: 'README.md', action: 'unchanged' });
+    expect(fs.readFileSync(file, 'utf8')).toBe(removed);
+  });
+
+  it('no badge without --readme: README.md is not read or written', async () => {
+    const readme = `# apix\n\n${BADGE_BEGIN}\nold\n${BADGE_END}\n`;
+    const dir = tmpDir({ 'apix.yaml': MAP, 'README.md': readme });
+    const page = apixPageWith(p => { p.dirty = true; p.trust = 'self-reported'; });
+    const out = await proofBadge(dir, { mirror: () => mirrorFor(apixRoutes(page)) });
     expect(out.exitCode).toBe(1);
     expect(out.readme).toBeUndefined();
     expect(fs.readFileSync(path.join(dir, 'README.md'), 'utf8')).toBe(readme);

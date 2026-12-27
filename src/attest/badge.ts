@@ -3,9 +3,11 @@
 // The README badge for a project's latest proof (APIX-46): a static
 // shields.io image (no server of ours), linked to the proof's message on
 // HashScan. The badge says "verified" only when the latest proof is a pass
-// that anyone can reproduce (trust reproducible, or attested later, APIX-97).
-// A fail, a self-reported pass, an invalid latest message or a topic a reader
-// should not trust gets no badge, and the reason says why.
+// that anyone can reproduce (trust reproducible, or attested later, APIX-97),
+// and only for a network the proof's chain check ran on. A fail, a
+// self-reported pass, a pass that did not check the badge's network, an
+// invalid latest message or a topic a reader should not trust gets no badge,
+// and the reason says why.
 //
 // The README block sits between two markers and is replaced in place, the
 // rest of the file left byte-identical (same approach as the rules file in
@@ -80,6 +82,10 @@ export function badgeFor({ proof, sequence, consensusTimestamp, network }: Badge
   if (proof.result !== 'pass') {
     return { qualifies: false, reason: `the latest ${which} is a FAIL with ${blockers(proof)} blocker(s). A failing proof gets no badge: fix the blockers, commit, and publish again.` };
   }
+  if (!proof.networks.includes(network)) {
+    const checked = proof.networks.length ? `it checked ${proof.networks.join(', ')}` : 'it checked no network';
+    return { qualifies: false, reason: `the latest ${which} passed, but the chain was not checked on ${network} (${checked}). A badge for ${network} needs a proof whose chain check ran on ${network}: publish again with \`apix proof publish --network ${network}\` and a map that declares ${network}.` };
+  }
   if (!BADGE_TRUST.includes(proof.trust)) {
     return { qualifies: false, reason: `the latest ${which} is a pass but ${proof.trust}: it was published from uncommitted changes, so nobody else can reproduce it. Only a reproducible proof gets a badge: commit, and publish again from a clean tree.` };
   }
@@ -133,7 +139,7 @@ export interface BadgeOutcome {
   list: ProofList;
   latest: ListedProof;
   result: BadgeResult;
-  /** Set with --readme when the badge qualifies and the file was handled */
+  /** Set with --readme: the block added, replaced or (no badge) removed */
   readme?: { file: string; action: ReadmeAction };
   /** 0 = badge; 1 = the latest proof gets no badge (the reason says why) */
   exitCode: 0 | 1;
@@ -166,7 +172,9 @@ function resolveTopic(dir: string, options: BadgeOptions): { network: NetworkNam
 /**
  * apix proof badge: read the latest proof on the project's topic (public
  * mirror reads, no keys) and give its badge, or why there is none. With
- * readme, write the block into README.md, only when the badge qualifies.
+ * readme, write the block into README.md when the badge qualifies, and remove
+ * an existing block when it does not (an old badge would claim a verification
+ * that is no longer the latest).
  */
 export async function proofBadge(dir: string, options: BadgeOptions = {}): Promise<BadgeOutcome> {
   const { network, topicId } = resolveTopic(dir, options);
@@ -175,20 +183,19 @@ export async function proofBadge(dir: string, options: BadgeOptions = {}): Promi
   const mirror = (options.mirror ?? (n => new MirrorClient({ network: n })))(network);
   const list = await listProofs(mirror, topicId);
   const { latest, result } = latestBadge(list, network);
-  if (!result.qualifies) return { network, list, latest, result, exitCode: 1 };
   let readme: BadgeOutcome['readme'];
   if (options.readme) {
     const existing = fs.readFileSync(readmeFile, 'utf8');
-    const { content, action } = mergeBadgeBlock(existing, result.badge.markdown);
+    const { content, action } = result.qualifies ? mergeBadgeBlock(existing, result.badge.markdown) : removeBadgeBlock(existing);
     if (action !== 'unchanged') fs.writeFileSync(readmeFile, content);
     readme = { file: 'README.md', action };
   }
-  return { network, list, latest, result, readme, exitCode: 0 };
+  return { network, list, latest, result, readme, exitCode: result.qualifies ? 0 : 1 };
 }
 
 // --- README block ---
 
-export type ReadmeAction = 'added' | 'replaced' | 'unchanged';
+export type ReadmeAction = 'added' | 'replaced' | 'removed' | 'unchanged';
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
@@ -220,6 +227,30 @@ function afterFirstHeading(text: string): number | null {
   return null;
 }
 
+/** Where the badge block is, from its first marker to just past its last, or null; refuses a lone marker or two blocks */
+function findBadgeBlock(readme: string): { begin: number; end: number } | null {
+  const begin = readme.indexOf(BADGE_BEGIN);
+  const end = readme.indexOf(BADGE_END);
+  if (begin === -1 && end === -1) return null;
+  if (begin === -1 || end === -1 || end < begin) {
+    throw new ProofError(`README.md has one badge marker without the other (${BADGE_BEGIN} … ${BADGE_END}): fix or remove it by hand. Nothing was written.`);
+  }
+  if (readme.indexOf(BADGE_BEGIN, begin + 1) !== -1 || readme.indexOf(BADGE_END, end + 1) !== -1) {
+    throw new ProofError('README.md has more than one badge block: keep one. Nothing was written.');
+  }
+  return { begin, end: end + BADGE_END.length };
+}
+
+/**
+ * README text without the badge block: exactly the markers and what is
+ * between them go, every other byte stays (the blank lines around it too).
+ */
+export function removeBadgeBlock(readme: string): { content: string; action: 'removed' | 'unchanged' } {
+  const found = findBadgeBlock(readme);
+  if (!found) return { content: readme, action: 'unchanged' };
+  return { content: readme.slice(0, found.begin) + readme.slice(found.end), action: 'removed' };
+}
+
 /**
  * README text with the badge block added under the first heading (at the top
  * when there is none), or replaced in place when the markers are already
@@ -229,16 +260,9 @@ function afterFirstHeading(text: string): number | null {
 export function mergeBadgeBlock(readme: string, markdown: string): { content: string; action: ReadmeAction } {
   const eol = readme.includes('\r\n') ? '\r\n' : '\n';
   const block = `${BADGE_BEGIN}${eol}${markdown}${eol}${BADGE_END}`;
-  const begin = readme.indexOf(BADGE_BEGIN);
-  const end = readme.indexOf(BADGE_END);
-  if (begin !== -1 || end !== -1) {
-    if (begin === -1 || end === -1 || end < begin) {
-      throw new ProofError(`README.md has one badge marker without the other (${BADGE_BEGIN} … ${BADGE_END}): fix or remove it by hand. Nothing was written.`);
-    }
-    if (readme.indexOf(BADGE_BEGIN, begin + 1) !== -1 || readme.indexOf(BADGE_END, end + 1) !== -1) {
-      throw new ProofError('README.md has more than one badge block: keep one. Nothing was written.');
-    }
-    const content = readme.slice(0, begin) + block + readme.slice(end + BADGE_END.length);
+  const found = findBadgeBlock(readme);
+  if (found) {
+    const content = readme.slice(0, found.begin) + block + readme.slice(found.end);
     return { content, action: content === readme ? 'unchanged' : 'replaced' };
   }
   const at = afterFirstHeading(readme);
