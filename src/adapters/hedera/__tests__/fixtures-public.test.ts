@@ -15,6 +15,15 @@ describe('mirror node fixtures', () => {
     expect(files.length).toBeGreaterThan(0);
   });
 
+  it('include the metrics mirror recordings (src/metrics tests read them from here)', () => {
+    expect(files).toEqual(expect.arrayContaining([
+      'metrics-apix-topic.json',
+      'metrics-apix-topic-messages.json',
+      'metrics-registry-messages.json',
+      'metrics-registry-topic.json',
+    ]));
+  });
+
   it.each(files)('%s holds no private key material', file => {
     const text = fs.readFileSync(path.join(dir, file), 'utf8');
     expect(DER_PRIVATE_KEY.test(text)).toBe(false);
