@@ -10,6 +10,7 @@ import { hederaRules } from './rules/hedera';
 import { agentRunRules } from './rules/agent-run';
 import { operatorSigningRules } from './rules/operator-signing';
 import { packageRules } from './rules/packages';
+import { testNetworkRules } from './rules/test-network';
 import { readAllowlist, fingerprint, ALLOWLIST_PATH } from './allowlist';
 import { Finding, RawFinding, ScanResult, SuppressedFinding, summarize } from './types';
 
@@ -43,6 +44,7 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
     ...agentRunRules(files, facts),
     ...operatorSigningRules(files, facts),
     ...packageRules(facts),
+    ...testNetworkRules(files, facts),
     ...(checkHistory ? keysInGitHistory(facts) : []),
   ];
 

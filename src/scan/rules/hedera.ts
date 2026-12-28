@@ -16,10 +16,10 @@ const EIGHTEEN_DECIMALS = /\bparseEther\s*\(|\bformatEther\s*\(|\b(?:parseUnits|
 const ED25519_KEY_CREATION = /PrivateKey\.(?:generateED25519|generate|fromStringED25519)\s*\(/;
 const HBAR_TRANSFER = /\.addHbarTransfer\s*\(/;
 const CONTRACT_REFERENCE = /\bContractId\b|\bcontractId\b|CONTRACT_ID/;
-const HTS_PRECOMPILE = /0x167\b|IHederaTokenService|HederaTokenService|HTS_PRECOMPILE/;
+export const HTS_PRECOMPILE = /0x167\b|IHederaTokenService|HederaTokenService|HTS_PRECOMPILE/;
 // A literal value sent with a token-service call that creates a token (the fee changed under HIP-1261)
 const LITERAL_VALUE = /\{\s*value\s*:\s*\d[\d_]*(?:\s*(?:\*|e)\s*[\d_]+)?\s*\}/;
-const HTS_CREATE_CALL = /create(?:Fungible|NonFungible)Token(?:WithCustomFees)?\b|HTS_PRECOMPILE|IHederaTokenService\(|address\(0x167\)/;
+export const HTS_CREATE_CALL = /create(?:Fungible|NonFungible)Token(?:WithCustomFees)?\b|HTS_PRECOMPILE|IHederaTokenService\(|address\(0x167\)/;
 const COMMENT_LINE = /^\s*(?:\/\/|\/?\*|#)/;
 
 function lineFindings(
