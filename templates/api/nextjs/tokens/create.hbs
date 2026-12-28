@@ -2,32 +2,18 @@
 {{#ifLanguage language "typescript"}}// App Router route handler: app/api/tokens/create/route.ts
 //
 // ADMIN action: creating a token uses the operator key (the server's account),
-// so this route is gated by an admin token. User actions (sending their own
-// tokens, associating) are signed by the user's own wallet on the client, never
-// here — see lib/hedera/wallet-service.ts.
+// so this route is rate-limited and gated by an admin token (lib/hedera/admin-guard.ts).
+// User actions (sending their own tokens, associating) are signed by the user's
+// own wallet on the client, never here — see lib/hedera/wallet-service.ts.
 import { NextRequest, NextResponse } from 'next/server';
+import { guardAdmin } from '{{importFrom "admin-guard"}}';
 import { htsManager } from '{{importFrom "hts-operations"}}';
 import { CreateTokenParams } from '{{importFrom "hedera-types"}}';
 
-// Require `Authorization: Bearer $ADMIN_API_TOKEN`. ADMIN_API_TOKEN is a
-// server-only env var; with it unset the route refuses (no default, ever), so an
-// operator-signed admin action can never be triggered by just reaching the URL.
-function requireAdmin(request: NextRequest): NextResponse | null {
-  const adminToken = process.env.ADMIN_API_TOKEN;
-  if (!adminToken) {
-    return NextResponse.json(
-      { error: 'Admin actions are disabled: set ADMIN_API_TOKEN (server-only) to enable them.' },
-      { status: 503 }
-    );
-  }
-  if (request.headers.get('authorization') !== `Bearer ${adminToken}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  return null;
-}
-
 export async function POST(request: NextRequest) {
-  const denied = requireAdmin(request);
+  // Rate limit, then `Authorization: Bearer $ADMIN_API_TOKEN` (server-only, no
+  // default): an operator-signed action is never triggered by just reaching the URL.
+  const denied = guardAdmin(request);
   if (denied) return denied;
   try {
     const body: CreateTokenParams = await request.json();

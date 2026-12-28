@@ -6,6 +6,7 @@ import { IntegrationGenerator } from '../integration-generator';
 import { IntegrationPlanner } from '../../planning/integration-planner';
 import { PackageManager } from '../../utils/package-manager';
 import { ProjectContext } from '../../types';
+import { runScan } from '../../scan';
 
 jest.mock('../../utils/logger');
 
@@ -133,14 +134,35 @@ describe('signing model and dependencies', () => {
     const transfer = await fs.readFile(path.join(root, 'src/app/api/tokens/transfer/route.ts'), 'utf8');
     const create = await fs.readFile(path.join(root, 'src/app/api/tokens/create/route.ts'), 'utf8');
     const mint = await fs.readFile(path.join(root, 'src/app/api/tokens/mint/route.ts'), 'utf8');
-    // The operator-signed admin routes require Authorization: Bearer $ADMIN_API_TOKEN (no default)
+    // The operator-signed admin routes go through the shared admin guard first (APIX-91)
     for (const route of [transfer, create, mint]) {
-      expect(route).toMatch(/ADMIN_API_TOKEN/);
-      expect(route).toMatch(/Bearer \$\{adminToken\}/);
+      expect(route).toMatch(/import \{ guardAdmin \} from '\.\.\/\.\.\/\.\.\/\.\.\/lib\/hedera\/admin-guard';/);
+      // The guard is the first statement of POST (only comments before it)
+      const body = route.slice(route.indexOf('export async function POST'));
+      const firstStatement = body.split(/\r?\n/).slice(1).find(line => line.trim() && !line.trim().startsWith('//'));
+      expect(firstStatement?.trim()).toBe('const denied = guardAdmin(request);');
+      expect(body).toMatch(/const denied = guardAdmin\(request\);\s*if \(denied\) return denied;/);
     }
+    // ...which rate-limits, then requires Authorization: Bearer $ADMIN_API_TOKEN (no default)
+    const guard = await fs.readFile(path.join(root, 'src/lib/hedera/admin-guard.ts'), 'utf8');
+    expect(guard).toMatch(/^import 'server-only';/);
+    expect(guard).toMatch(/process\.env\.ADMIN_API_TOKEN/);
+    expect(guard).toMatch(/`Bearer \$\{adminToken\}`/);
+    expect(guard).toMatch(/timingSafeEqual/);
+    expect(guard).toMatch(/ADMIN_RATE_LIMIT_PER_MINUTE/);
+    expect(guard).toMatch(/status: 429, headers: \{ 'Retry-After'/);
+    expect(guard).toMatch(/Upstash/);
     expect(transfer).not.toMatch(/body\.fromAccountId/);
     expect(create).not.toMatch(/body\.treasuryAccountId|createToken\(body\)/);
   }, 120_000);
+
+  it('a freshly generated hts + wallet app has no operator-signing findings (APIX-91)', async () => {
+    await generate('hts');
+    await generate('wallet');
+    const findings = runScan(root, { history: false }).findings
+      .filter(f => f.rule === 'hedera/operator-signs-for-user' || f.rule === 'hedera/unprotected-operator-route');
+    expect(findings).toEqual([]);
+  }, 180_000);
 
   it('declares @hiero-ledger/sdk for wallet', async () => {
     await generate('wallet');

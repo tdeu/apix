@@ -14,6 +14,7 @@ export const MODULES = {
   'smart-contract-operations': 'lib/hedera/smart-contract-operations',
   'consensus-operations': 'lib/hedera/consensus-operations',
   'wallet-service': 'lib/hedera/wallet-service',
+  'admin-guard': 'lib/hedera/admin-guard',
   'hedera-types': 'types/hedera',
   'use-tokens': 'hooks/useTokens',
   'use-wallet': 'hooks/useWallet',

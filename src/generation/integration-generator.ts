@@ -326,7 +326,8 @@ export class IntegrationGenerator {
     if (files.some(file => file.content.includes('ADMIN_API_TOKEN'))) {
       steps.push(
         'Set ADMIN_API_TOKEN in .env.local (server-only, never NEXT_PUBLIC_) to a long random string. ' +
-        'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default).'
+        'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default). ' +
+        'They are rate-limited to 10 calls per minute per IP (ADMIN_RATE_LIMIT_PER_MINUTE); the limit is per server instance, see lib/hedera/admin-guard.ts.'
       );
     }
 

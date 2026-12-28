@@ -2,32 +2,19 @@
 {{#ifLanguage language "typescript"}}// App Router route handler: app/api/tokens/transfer/route.ts
 //
 // ADMIN distribution from the treasury: the operator account (HEDERA_ACCOUNT_ID)
-// is always the sender and its key signs here, so this route is gated by an admin
-// token. This is NOT how a user sends their own tokens — a user signs that with
-// their own wallet on the client (see lib/hedera/wallet-service.ts). A sender in
-// the request body is ignored.
+// is always the sender and its key signs here, so this route is rate-limited and
+// gated by an admin token (lib/hedera/admin-guard.ts). This is NOT how a user
+// sends their own tokens — a user signs that with their own wallet on the client
+// (see lib/hedera/wallet-service.ts). A sender in the request body is ignored.
 import { NextRequest, NextResponse } from 'next/server';
+import { guardAdmin } from '{{importFrom "admin-guard"}}';
 import { htsManager } from '{{importFrom "hts-operations"}}';
 import { TransferTokenParams } from '{{importFrom "hedera-types"}}';
 
-// Require `Authorization: Bearer $ADMIN_API_TOKEN` (server-only; no default).
-function requireAdmin(request: NextRequest): NextResponse | null {
-  const adminToken = process.env.ADMIN_API_TOKEN;
-  if (!adminToken) {
-    return NextResponse.json(
-      { error: 'Admin actions are disabled: set ADMIN_API_TOKEN (server-only) to enable them.' },
-      { status: 503 }
-    );
-  }
-  if (request.headers.get('authorization') !== `Bearer ${adminToken}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  return null;
-}
-
 // POST /api/tokens/transfer  { "tokenId": "0.0.123", "toAccountId": "0.0.456", "amount": 100 }
 export async function POST(request: NextRequest) {
-  const denied = requireAdmin(request);
+  // Rate limit, then `Authorization: Bearer $ADMIN_API_TOKEN` (server-only; no default)
+  const denied = guardAdmin(request);
   if (denied) return denied;
   try {
     const body: TransferTokenParams = await request.json();

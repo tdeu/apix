@@ -162,7 +162,7 @@ const CREATE_OP = /\bnew\s+TokenCreateTransaction\b|\bnew\s+TopicCreateTransacti
 
 // Something that looks like an auth/authorization gate in the route itself.
 const AUTH_HINT =
-  /\bauthorization\b|\bbearer\b|ADMIN_API_TOKEN|x-api-key|\bapi[_-]?key\b|getServerSession|getSession\b|\bauth\s*\(\s*\)|getToken\s*\(|currentUser\s*\(|requireAuth|withApiAuth|withAuth|verifyJwt|verifyToken|@?clerk|next-auth|ensureAuth|checkAuth|isAuthenticated|assertAuth/i;
+  /\bauthorization\b|\bbearer\b|ADMIN_API_TOKEN|x-api-key|\bapi[_-]?key\b|getServerSession|getSession\b|\bauth\s*\(\s*\)|getToken\s*\(|currentUser\s*\(|requireAuth|requireAdmin|guardAdmin|withApiAuth|withAuth|verifyJwt|verifyToken|@?clerk|next-auth|ensureAuth|checkAuth|isAuthenticated|assertAuth/i;
 
 const MIDDLEWARE_FILE = /(^|\/)(src\/)?middleware\.[cm]?[jt]sx?$/;
 

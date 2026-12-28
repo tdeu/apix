@@ -19,7 +19,9 @@ operator on the backend, let users sign in the frontend):
   `HEDERA_PRIVATE_KEY`). The operator is the treasury and holds the supply
   key. These routes require `Authorization: Bearer $ADMIN_API_TOKEN`
   (`ADMIN_API_TOKEN` is a server-only env var); with it unset the route
-  refuses with a clear error, and there is **no default token, ever**.
+  refuses with a clear error, and there is **no default token, ever**. The
+  token is compared in constant time. The routes are also rate-limited (see
+  [Admin rate limit](#admin-rate-limit)).
 - **User actions — a user sending their own tokens, associating a token —**
   are built and signed by the **user's own wallet** in the browser, through
   Hedera WalletConnect (`DAppConnector`). The operator never signs for a
@@ -33,6 +35,29 @@ operator on the backend, let users sign in the frontend):
 - The Hedera client is created on first use, not at import time, so
   `next build` works without credentials.
 
+## Admin rate limit
+
+`src/lib/hedera/admin-guard.ts` runs first in every admin route
+(`create`, `mint`, `transfer`). It counts calls per client IP in a fixed
+one-minute window: 10 by default, or `ADMIN_RATE_LIMIT_PER_MINUTE`. Over the
+limit the route answers HTTP 429 with a `Retry-After` header (seconds until
+the window ends). The limit is checked before the admin token, so failed
+token guesses count too. Then the guard checks
+`Authorization: Bearer $ADMIN_API_TOKEN`: 503 when the variable is unset,
+401 when the header is wrong.
+
+Two limits to know before production:
+
+- **The counts live in the server process's memory.** On serverless hosts
+  (Vercel, Netlify, AWS Lambda) each instance keeps its own counts and
+  instances start and stop, so the effective limit is higher than the one
+  configured. For one shared limit, keep the counts in a shared store such
+  as Upstash Redis (`@upstash/ratelimit`) and call it from `guardAdmin`.
+- **The client IP comes from `x-forwarded-for`** (its first entry), else
+  `x-real-ip`. A client can send these headers itself. They are only
+  trustworthy when your host or reverse proxy overwrites them, as Vercel and
+  most managed hosts do. Requests without either header share one counter.
+
 ## Environment variables
 
 Set these on the server (e.g. `.env.local`). Never prefix them with
@@ -45,6 +70,7 @@ Set these on the server (e.g. `.env.local`). Never prefix them with
 | `HEDERA_NETWORK` | no | `testnet` (default) or `mainnet`. |
 | `HEDERA_MIRROR_NODE_URL` | no | Overrides the mirror node used by the client. |
 | `ADMIN_API_TOKEN` | for admin routes | Server-only shared secret. The token API routes (`create`, `mint`, `transfer`) require `Authorization: Bearer $ADMIN_API_TOKEN`; unset, they refuse. Never prefix with `NEXT_PUBLIC_`. No default. |
+| `ADMIN_RATE_LIMIT_PER_MINUTE` | no | Admin calls allowed per client IP per minute (default `10`). A whole number of at least 1; any other value makes the admin routes answer 500 with a clear error. See [Admin rate limit](#admin-rate-limit). |
 | `NEXT_PUBLIC_HEDERA_NETWORK` | no | Public. `testnet` (default) or `mainnet`; used for HashScan links and by the wallet to pick the network. Holds no secret. |
 | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | for `wallet` | Public by design (ships to the browser). A free WalletConnect/Reown project id from https://cloud.reown.com. The wallet service throws a clear error if it is missing. |
 
@@ -71,11 +97,13 @@ Packages: `@hiero-ledger/sdk` (~2.90.0, the version APIX is tested with), `serve
 | `src/components/TransactionStatus.tsx` | Shows a transaction with its HashScan link. |
 | `src/components/hedera/{Button,Card,Input}.tsx` | UI primitives. |
 | `src/types/hedera.ts` | Shared types. |
+| `src/lib/hedera/admin-guard.ts` | `guardAdmin`: the rate limit and admin token check in front of the admin routes. |
 
 Routes (amounts in the token's smallest unit). `create`, `mint` and
 `transfer` are **admin** routes: they sign with the operator key, so they
-require `Authorization: Bearer $ADMIN_API_TOKEN` and refuse when
-`ADMIN_API_TOKEN` is unset (see [Signing model](#signing-model)). A user
+require `Authorization: Bearer $ADMIN_API_TOKEN`, refuse when
+`ADMIN_API_TOKEN` is unset (see [Signing model](#signing-model)), and
+answer 429 over the rate limit (see [Admin rate limit](#admin-rate-limit)). A user
 sending their own tokens does it from their wallet (`add wallet`), not
 through `transfer`. `info` is a public read.
 

@@ -107,6 +107,19 @@ Token Information:
 >      account, not the operator**.
 >   5. Confirm the operator key is never used: the admin routes return
 >      401/503 without `ADMIN_API_TOKEN`.
+>
+> **Admin rate limit (APIX-91, 2026-12-28).** The admin routes now pass
+> through `src/lib/hedera/admin-guard.ts`: 10 calls per minute per client IP
+> (`ADMIN_RATE_LIMIT_PER_MINUTE`), then HTTP 429 with `Retry-After`; the
+> admin token is compared in constant time. This is proven automatically and
+> offline: `src/generation/__tests__/admin-guard-generated.test.ts` runs the
+> generated guard (limit, window reset, per-IP counts, header handling, 401 /
+> 503 / 429 / 500), and a test generates `hts` + `wallet` and asserts
+> `apix scan` reports no `hedera/unprotected-operator-route` or
+> `hedera/operator-signs-for-user`. It touches no network, so it adds
+> nothing to the testnet transactions below. Optional manual check on a
+> running app: call `POST /api/tokens/mint` eleven times within a minute
+> and confirm the 11th answers 429 with a `Retry-After` header.
 
 Scaffold: `create-next-app@16.3.6 --ts --app --eslint --tailwind --src-dir`
 (the e2e harness settings), Next.js 16.3.6. Each app ran `apix add …` with
