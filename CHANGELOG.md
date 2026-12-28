@@ -4,6 +4,23 @@
 
 ### Added
 
+- `apix proof badge` (APIX-46): a README badge for the project's latest
+  proof, read from its topic through the public mirror node (no keys). It is a
+  static shields.io image, "APIX | verified · <network>", linked to the proof's
+  message on HashScan (`/transaction/<consensus timestamp>/message`), with the
+  proof's number and date in the alt text. Only a passing, reproducible proof
+  gets a badge, and only for a network its chain check ran on: a failing or
+  self-reported latest proof, a pass that did not check that network, an
+  invalid latest message or an untrustworthy topic gets none, and the reason
+  is printed (exit 1). `--readme` writes it into `README.md` between
+  `<!-- apix:badge -->` and `<!-- /apix:badge -->`, under the first heading
+  the first time and in place after that, and removes the block (markers
+  included) when the latest proof gets no badge; the rest of the file is
+  unchanged.
+  No proof on the topic exits 2. `apix proof publish` now also prints the
+  proof's message link and, when it qualifies, the badge. APIX's own README
+  shows the badge for its testnet proof #1.
+
 - The GitHub Action has a `chain` input (APIX-98). `chain: 'false'` runs
   `scan` and `map validate` and skips the chain check on purpose: the PR
   comment and the job log say "Chain check skipped by configuration", and a

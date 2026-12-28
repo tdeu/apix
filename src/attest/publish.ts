@@ -20,6 +20,7 @@ import { EnvironmentValidator } from '../utils/environment-validator';
 import { runVerify, VerifyResult } from '../verify';
 import { buildProof, buildRegisterMessage, encodeProof, proofTopicMemo, ProofMessage, REGISTER_TRANSACTION_MEMO, REGISTRY_TOPIC_MEMO, validateProjectName } from './format';
 import { committedFile, gitFacts, ProofError, publicRepoUrl } from './git';
+import { hashscanMessage, hashscanTopic, hashscanTransaction } from './links';
 import { listRegistry, readTopicInfo } from './read';
 
 /** The SDK side, as small as the commands need */
@@ -67,13 +68,7 @@ export interface PublishReceipt {
   topicUrl: string;
 }
 
-export function hashscanTopic(network: NetworkName, topicId: string): string {
-  return `https://hashscan.io/${network}/topic/${topicId}`;
-}
-
-export function hashscanTransaction(network: NetworkName, consensusTimestamp: string): string {
-  return `https://hashscan.io/${network}/transaction/${consensusTimestamp}`;
-}
+export { hashscanMessage, hashscanTopic, hashscanTransaction };
 
 function notConfirmed(what: string, transactionId: string, detail: string): Error {
   return new Error(`${what} was sent (transaction ${transactionId}) but ${detail}. It is NOT confirmed: look the transaction up on HashScan before retrying, so nothing is published twice.`);
