@@ -12,14 +12,18 @@
   Hedera network is set for them: no network with a Hedera chain id (295,
   296, 297, 298) or relay URL (Hashio, Solo's `:37546`, the older `:7546`) in
   `hardhat.config.*` (the in-process `hardhat` network does not count, even
-  with chain id 296), no Hedera RPC endpoint in `foundry.toml`, no
-  `--network`/`--fork-url` to one in `package.json` scripts, Makefile,
-  justfile or GitHub workflows, and no Hedera endpoint in the tests. These
-  tests cannot catch tinybar prices or HTS errors, which is how both APIX-56
-  agent runs shipped a `25 ether` price with green tests. A warning only;
-  when the setup cannot be read (URLs from env vars or code, spread
-  networks) it does not fire. The fix gives the Hardhat network snippet for
-  Solo (`http://127.0.0.1:37546`, chain id 298) and testnet
+  with chain id 296), no `--network` to one in `package.json` scripts,
+  Makefile, justfile or GitHub workflows, and no Hedera endpoint in the
+  tests. These tests cannot catch tinybar prices or HTS errors, which is how
+  both APIX-56 agent runs shipped a `25 ether` price with green tests. A
+  warning only; when the setup cannot be read (URLs from env vars or code,
+  spread networks) it does not fire. A Foundry fork of Hedera (`--fork-url`,
+  `[rpc_endpoints]`, `vm.createSelectFork`) does not count as tested on
+  Hedera, since `forge test` still runs in a local EVM: it is reported as
+  `hedera/fork-tests-without-hedera-network` (info), unless a
+  `forge script --broadcast` to Hedera or a Hardhat Hedera network in the
+  same project runs the flows on Hedera. The fix gives the Hardhat network
+  snippet for Solo (`http://127.0.0.1:37546`, chain id 298) and testnet
   (`https://testnet.hashio.io/api`, 296) with accounts from env vars, and
   `npx hardhat test --network solo`.
 

@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { runScan } from '..';
-import { FOUNDRY_FIX, hardhatFix, MESSAGE, RULE_ID } from '../rules/test-network';
+import { FORK_FIX, FORK_MESSAGE, FORK_RULE_ID, FOUNDRY_FIX, hardhatFix, MESSAGE, RULE_ID } from '../rules/test-network';
 
 function project(files: Record<string, string>): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'apix-testnet-'));
@@ -211,30 +211,75 @@ contract MarketplaceTest is Test {
       ...overrides,
     });
 
-    it('fires for payable code with forge tests and no Hedera RPC endpoint', () => {
-      const findings = found(foundry());
+    const SOLO_TOML = '[profile.default]\nsrc = "src"\n\n[rpc_endpoints]\nsolo = "http://127.0.0.1:37546"\n';
+    const forked = (root: string) => runScan(root, { history: false }).findings.filter(f => f.rule === FORK_RULE_ID);
+
+    it('warns for payable code with forge tests and no Hedera RPC endpoint', () => {
+      const root = foundry();
+      const findings = found(root);
       expect(findings).toHaveLength(1);
       expect(findings[0].file).toBe('foundry.toml');
       expect(findings[0].severity).toBe('warning');
       expect(findings[0].evidence).toContain('1 Foundry test file');
-      expect(findings[0].fix).toContain('forge test --fork-url solo');
+      expect(findings[0].fix).toContain('even with --fork-url');
+      expect(findings[0].fix).toContain('--rpc-url solo --broadcast');
+      expect(forked(root)).toHaveLength(0);
     });
 
-    it('does not fire with a Hedera rpc endpoint in foundry.toml', () => {
-      const toml = '[profile.default]\nsrc = "src"\n\n[rpc_endpoints]\nsolo = "http://127.0.0.1:37546"\n';
-      expect(found(foundry({ 'foundry.toml': toml }))).toHaveLength(0);
+    it('reports a Hedera fork in foundry.toml as info, not as tested on Hedera', () => {
+      const root = foundry({ 'foundry.toml': SOLO_TOML });
+      expect(found(root)).toHaveLength(0);
+      const findings = forked(root);
+      expect(findings).toHaveLength(1);
+      expect(findings[0].severity).toBe('info');
+      expect(findings[0].file).toBe('foundry.toml');
+      expect(findings[0].message).toBe(FORK_MESSAGE);
+      expect(FORK_MESSAGE).toBe('These fork tests load Hedera state but still run with Ethereum semantics, so they cannot catch Hedera unit or HTS errors. Also run the payable and HTS flows on Solo or testnet.');
+      expect(findings[0].fix).toContain('npx hardhat test --network solo');
     });
 
-    it('does not fire with an env-based endpoint (cannot tell) or a Hedera fork-url in the test script', () => {
-      const toml = '[profile.default]\nsrc = "src"\n\n[rpc_endpoints]\nremote = "${RPC_URL}"\n';
-      expect(found(foundry({ 'foundry.toml': toml }))).toHaveLength(0);
+    it('reports a Hedera --fork-url in the test script and a Hedera vm.createSelectFork as info', () => {
       const pkg = JSON.stringify({ scripts: { test: 'forge test --fork-url https://testnet.hashio.io/api' } });
-      expect(found(foundry({ 'package.json': pkg }))).toHaveLength(0);
+      expect(forked(foundry({ 'package.json': pkg })).map(f => f.severity)).toEqual(['info']);
+      const forkTest = FORGE_TEST.replace('function testBuy', 'function setUp() public { vm.createSelectFork("solo"); }\n    function testBuy');
+      const root = foundry({ 'foundry.toml': SOLO_TOML, 'test/Marketplace.t.sol': forkTest });
+      expect(forked(root)).toHaveLength(1);
+      expect(found(root)).toHaveLength(0);
     });
 
-    it('keeps the same id when tests are added', () => {
+    it('still warns when the fork points at a non-Hedera chain', () => {
+      const toml = '[profile.default]\nsrc = "src"\n\n[rpc_endpoints]\nsepolia = "https://rpc.sepolia.org"\n';
+      const pkg = JSON.stringify({ scripts: { test: 'forge test --fork-url sepolia' } });
+      const root = foundry({ 'foundry.toml': toml, 'package.json': pkg });
+      expect(found(root)).toHaveLength(1);
+      expect(forked(root)).toHaveLength(0);
+    });
+
+    it('reports nothing with an env-based endpoint (cannot tell)', () => {
+      const toml = '[profile.default]\nsrc = "src"\n\n[rpc_endpoints]\nremote = "${RPC_URL}"\n';
+      const root = foundry({ 'foundry.toml': toml });
+      expect(found(root)).toHaveLength(0);
+      expect(forked(root)).toHaveLength(0);
+    });
+
+    it('reports nothing when the flows really run on Hedera (forge script --broadcast, or a Hardhat Hedera network)', () => {
+      const pkg = JSON.stringify({ scripts: { e2e: 'forge script script/Buy.s.sol --rpc-url solo --broadcast' } });
+      const broadcast = foundry({ 'foundry.toml': SOLO_TOML, 'package.json': pkg });
+      expect([...found(broadcast), ...forked(broadcast)]).toHaveLength(0);
+      const config = HARDHAT_LOCAL.replace('hardhat: { chainId: 296 },', 'solo: { url: "http://127.0.0.1:37546", chainId: 298, accounts: [] },');
+      const withHardhat = foundry({ 'foundry.toml': SOLO_TOML, 'hardhat.config.ts': config });
+      expect([...found(withHardhat), ...forked(withHardhat)]).toHaveLength(0);
+    });
+
+    it('keeps the same ids when tests are added', () => {
       const first = found(foundry())[0].id;
       expect(found(foundry({ 'test/More.t.sol': FORGE_TEST }))[0].id).toBe(first);
+      const fork = forked(foundry({ 'foundry.toml': SOLO_TOML }))[0].id;
+      expect(forked(foundry({ 'foundry.toml': SOLO_TOML, 'test/More.t.sol': FORGE_TEST }))[0].id).toBe(fork);
+    });
+
+    it('fork fix contains no key', () => {
+      expect(FORK_FIX).not.toMatch(/0x[0-9a-fA-F]{40,}|[0-9a-fA-F]{64}/);
     });
   });
 });

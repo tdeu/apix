@@ -12,6 +12,14 @@
 // spread or imported network objects, `--network $VAR`, `${ENV}` RPC endpoints):
 // a false "you never test on Hedera" is worse than a missed one.
 //
+// Foundry: `forge test` always executes in a local EVM, even with --fork-url
+// or an [rpc_endpoints] fork to a Hedera relay (Solo docs: "tests run in a
+// local EVM that loads accounts, code and storage from the relay"). A Hedera
+// fork therefore does not count as tested on Hedera: it gets an info finding
+// (hedera/fork-tests-without-hedera-network) instead of the warning. Only a
+// Hardhat Hedera network in the same tree or a `forge script --broadcast` to
+// a Hedera endpoint silences it.
+//
 // Endpoints (checked Dec 2026):
 //   Solo JSON-RPC relay: http://localhost:37546, chain id 298 (Solo 0.63+; 7546 before)
 //     https://docs.hedera.com/networks/localnet, https://solo.hiero.org/docs/using-solo/endpoints/
@@ -27,6 +35,8 @@ import { maskCode, matchDelim, splitTopLevel } from './agent-run';
 import { HTS_PRECOMPILE, HTS_CREATE_CALL } from './hedera';
 
 export const RULE_ID = 'hedera/tests-without-hedera-network';
+/** Info sibling: Foundry tests forked from Hedera, which still run in a local EVM */
+export const FORK_RULE_ID = 'hedera/fork-tests-without-hedera-network';
 
 /** Mainnet, testnet, previewnet, Solo / local node */
 const HEDERA_CHAIN_IDS = new Set([295, 296, 297, 298]);
@@ -265,26 +275,63 @@ function forgeCommandNetworks(commands: string[], aliases: Map<string, Verdict>)
   return combine(verdicts);
 }
 
-export const FOUNDRY_FIX = [
-  'Point the tests at a Hedera relay: in foundry.toml add',
+/** `forge script ... --broadcast` to a Hedera endpoint: the flows really run on Hedera */
+function forgeBroadcastsToHedera(commands: string[], aliases: Map<string, Verdict>): boolean {
+  return commands.some(command => /forge\s+script\b/.test(command) && /--broadcast\b/.test(command) &&
+    [...command.matchAll(/(?:--fork-url|--rpc-url|\s-f)(?:\s+|=)(\S+)/g)].some(m => {
+      const value = m[1].replace(/^['"]|['";]+$/g, '');
+      return HEDERA_URL.test(value) || aliases.get(value) === 'hedera';
+    }));
+}
+
+/** vm.createSelectFork / createFork / rpcUrl in Foundry tests: a literal URL or an [rpc_endpoints] alias */
+function forgeTestForks(tests: ScannedFile[], aliases: Map<string, Verdict>): Verdict {
+  const verdicts: Verdict[] = [];
+  for (const file of tests) {
+    const masked = maskCode(file.text, true);
+    for (const m of masked.matchAll(/\bvm\.(?:createSelectFork|createFork|rpcUrl)\s*\(\s*([^,)]*)/g)) {
+      const value = literalString(m[1].trim());
+      if (value === null) verdicts.push('dynamic'); // vm.envString(...), a variable
+      else if (HEDERA_URL.test(value)) verdicts.push('hedera');
+      else verdicts.push(aliases.get(value) ?? 'none');
+    }
+  }
+  return combine(verdicts);
+}
+
+const RUN_ON_HEDERA = [
+  '  Run the payable and HTS flows on Solo or testnet itself: add to foundry.toml',
   '    [rpc_endpoints]',
   '    solo = "http://127.0.0.1:37546"   # chain id 298 (Solo 0.62 and earlier: port 7546)',
   '    testnet = "https://testnet.hashio.io/api"   # chain id 296',
-  '  and run: forge test --fork-url solo. A fork still executes in Foundry\'s local EVM, so also run the payable and HTS',
-  '  flows on Solo or testnet itself (e.g. forge script ... --rpc-url solo --broadcast, signing with a key from an',
-  '  environment variable, never one written in foundry.toml), or test them with Hardhat: npx hardhat test --network solo.',
+  '  then run them with forge script ... --rpc-url solo --broadcast (signing with a key from an environment variable,',
+  '  never one written in foundry.toml), or test them with Hardhat: npx hardhat test --network solo.',
+];
+
+export const FOUNDRY_FIX = [
+  'forge test always runs in Foundry\'s local EVM, even with --fork-url, so a fork alone does not test Hedera semantics.',
+  ...RUN_ON_HEDERA,
+].join('\n');
+
+export const FORK_MESSAGE =
+  'These fork tests load Hedera state but still run with Ethereum semantics, so they cannot catch Hedera unit or HTS errors. Also run the payable and HTS flows on Solo or testnet.';
+
+export const FORK_FIX = [
+  'Keep the fork tests for Hedera state.',
+  ...RUN_ON_HEDERA,
 ].join('\n');
 
 // --- The rule ----------------------------------------------------------------
 
 /** Test files mention a Hedera endpoint or fork in code: they pick their own network */
-function testsChooseNetwork(tests: ScannedFile[]): Verdict {
+function testsChooseNetwork(tests: ScannedFile[], hardhat: boolean): Verdict {
   const verdicts: Verdict[] = [];
   for (const file of tests) {
     const masked = maskCode(file.text, true);
     if (HEDERA_IN_TEST.test(masked)) verdicts.push('hedera');
-    // vm.createSelectFork / createFork, or network.connect(<not a literal>) in Hardhat 3
-    else if (/\bvm\.(?:createSelectFork|createFork)\s*\(|network\.connect\(\s*(?![)'"`{])/.test(masked)) verdicts.push('dynamic');
+    // Hardhat: vm.createSelectFork / createFork (Hardhat 3 Solidity tests), or network.connect(<not a literal>).
+    // Foundry forks are read by forgeTestForks instead.
+    else if (hardhat && /\bvm\.(?:createSelectFork|createFork)\s*\(|network\.connect\(\s*(?![)'"`{])/.test(masked)) verdicts.push('dynamic');
   }
   return combine(verdicts);
 }
@@ -308,9 +355,12 @@ export function testNetworkRules(files: ScannedFile[], facts: ProjectFacts): Fin
   }
   const commands = commandSources(facts.root, [...configs.map(c => dirOf(c.rel)), ...foundryDirs]);
   const why = (dir: string): string | undefined => sensitive.find(s => under(s.file.rel, dir))?.why ?? undefined;
+  /** Hardhat projects that do run on a Hedera network: they cover a Foundry project in the same tree */
+  const hederaHardhatDirs: string[] = [];
 
   for (const config of configs) {
     const dir = dirOf(config.rel);
+    if (hardhatNetworks(config.text).verdict === 'hedera') hederaHardhatDirs.push(dir);
     const reason = why(dir);
     if (!reason) continue;
     // Tests Hardhat runs: test/ (or tests/, or a literal paths.tests), and Hardhat 3 .t.sol tests outside a Foundry project
@@ -321,7 +371,7 @@ export function testNetworkRules(files: ScannedFile[], facts: ProjectFacts): Fin
     if (!tests.length) continue;
 
     const networks = hardhatNetworks(config.text);
-    const verdict = combine([networks.verdict, hardhatCommandNetworks(commands, networks.names), testsChooseNetwork(tests)]);
+    const verdict = combine([networks.verdict, hardhatCommandNetworks(commands, networks.names), testsChooseNetwork(tests, true)]);
     if (verdict !== 'none') continue;
 
     findings.push({
@@ -344,8 +394,27 @@ export function testNetworkRules(files: ScannedFile[], facts: ProjectFacts): Fin
     const tests = solTests.filter(f => under(f.rel, dir));
     const tomlRel = `${dir}foundry.toml`;
     const toml = foundryConfig(readText(path.join(facts.root, tomlRel)) ?? '');
-    const verdict = combine([toml.verdict, forgeCommandNetworks(commands, toml.aliases), testsChooseNetwork(tests)]);
-    if (verdict !== 'none') continue;
+    // Something does run on Hedera: a Hardhat Hedera network in the same tree, or a forge script broadcast
+    if (hederaHardhatDirs.some(d => under(dir, d) || under(d, dir)) || forgeBroadcastsToHedera(commands, toml.aliases)) continue;
+    const verdict = combine([toml.verdict, forgeCommandNetworks(commands, toml.aliases), forgeTestForks(tests, toml.aliases), testsChooseNetwork(tests, false)]);
+    if (verdict === 'dynamic') continue;
+    if (verdict === 'hedera') {
+      // forge test with a Hedera fork still executes locally (Solo docs: "tests run in a local EVM
+      // that loads accounts, code and storage from the relay"): Hedera state, Ethereum semantics
+      findings.push({
+        rule: FORK_RULE_ID,
+        area: 'hedera',
+        severity: 'info',
+        source: 'deterministic',
+        title: "Payable or HTS code tested only on a Hedera fork in Foundry's local EVM",
+        // foundry.toml is not a scanned file, so the id hashes this message: keep it constant
+        message: FORK_MESSAGE,
+        fix: FORK_FIX,
+        file: tomlRel,
+        evidence: `${reason}; ${tests.length} Foundry test file${tests.length === 1 ? '' : 's'}`,
+      });
+      continue;
+    }
     findings.push({
       rule: RULE_ID,
       area: 'hedera',
