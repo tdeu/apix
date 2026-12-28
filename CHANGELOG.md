@@ -111,6 +111,15 @@
     the route). A blocker when it mints or moves treasury assets with no middleware
     present, a warning otherwise. Anyone who can reach the URL can spend the
     operator's authority.
+- Launch cost engine (APIX-60), an internal library for the upcoming ready
+  command (APIX-40), with no command of its own yet. Given a list of Hedera
+  operations and counts (token create, mints, transfers, topic messages,
+  contract deploys and calls, ...), it returns the cost in USD and HBAR, priced
+  by the network. Fees come from the mirror node's fee estimate for unsigned
+  transactions, and HBAR from the current exchange rate. Gas is priced from a
+  caller-supplied gas figure. A price that cannot be read is reported as
+  unavailable, never guessed. How it works and its limits:
+  [docs/costs.md](docs/costs.md).
 
 ### Changed
 
