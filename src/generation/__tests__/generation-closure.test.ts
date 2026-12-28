@@ -164,6 +164,35 @@ describe('signing model and dependencies', () => {
     expect(findings).toEqual([]);
   }, 180_000);
 
+  it('the consensus routes call the admin guard first (APIX-100)', async () => {
+    const files = await generate('consensus');
+    expect(files).toContain('src/lib/hedera/admin-guard.ts');
+    for (const route of ['topics', 'messages']) {
+      const text = await fs.readFile(path.join(root, `src/app/api/consensus/${route}/route.ts`), 'utf8');
+      expect(text).toMatch(/import \{ guardAdmin \} from '\.\.\/\.\.\/\.\.\/\.\.\/lib\/hedera\/admin-guard';/);
+      const body = text.slice(text.indexOf('export async function POST'));
+      const firstStatement = body.split(/\r?\n/).slice(1).find(line => line.trim() && !line.trim().startsWith('//'));
+      expect(firstStatement?.trim()).toBe('const denied = guardAdmin(request);');
+    }
+  }, 120_000);
+
+  it('a freshly generated consensus + hts + wallet app has no operator-signing findings (APIX-100)', async () => {
+    // consensus first and hts after: the shared admin guard is written once and left alone the second time
+    await generate('consensus');
+    await generate('hts');
+    await generate('wallet');
+    const findings = runScan(root, { history: false }).findings
+      .filter(f => f.rule === 'hedera/operator-signs-for-user' || f.rule === 'hedera/unprotected-operator-route');
+    expect(findings).toEqual([]);
+    // ...and consensus alone is clean too
+    await fs.remove(path.join(root, 'src'));
+    await fs.outputFile(path.join(root, 'src/app/page.tsx'), 'export default function Page() { return null; }\n');
+    await generate('consensus');
+    const consensusOnly = runScan(root, { history: false }).findings
+      .filter(f => f.rule === 'hedera/operator-signs-for-user' || f.rule === 'hedera/unprotected-operator-route');
+    expect(consensusOnly).toEqual([]);
+  }, 240_000);
+
   it('declares @hiero-ledger/sdk for wallet', async () => {
     await generate('wallet');
     const pkg = await fs.readJSON(path.join(root, 'package.json'));

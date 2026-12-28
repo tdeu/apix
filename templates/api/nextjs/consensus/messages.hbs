@@ -1,10 +1,18 @@
 {{!-- META: {"name": "Consensus Message API Route", "description": "Next.js App Router route that submits an HCS message", "language": "typescript"} --}}
 // App Router route handler: app/api/consensus/messages/route.ts
+//
+// ADMIN action: the operator account pays for the message and signs it, also as
+// the topic's submit key, so an open route would let anyone post as the
+// operator. It is rate-limited and gated by an admin token (lib/hedera/admin-guard.ts).
 import { NextRequest, NextResponse } from 'next/server';
+import { guardAdmin } from '{{importFrom "admin-guard"}}';
 import { consensusManager, ConsensusInputError } from '{{importFrom "consensus-operations"}}';
 
 // POST /api/consensus/messages  { "topicId": "0.0.123", "message": string (max 1024 bytes) }
 export async function POST(request: NextRequest) {
+  // Rate limit, then `Authorization: Bearer $ADMIN_API_TOKEN` (server-only; no default)
+  const denied = guardAdmin(request);
+  if (denied) return denied;
   try {
     const body = await request.json().catch(() => ({}));
     const result = await consensusManager.submitMessage({
