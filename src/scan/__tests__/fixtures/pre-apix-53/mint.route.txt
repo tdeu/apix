@@ -1,0 +1,54 @@
+// App Router route handler: app/api/tokens/mint/route.ts
+import { NextRequest, NextResponse } from 'next/server';
+import { htsManager } from '../../../../lib/hedera/hts-operations';
+import { MintTokenParams } from '../../../../types/hedera';
+
+export async function POST(request: NextRequest) {
+  try {
+    const body: MintTokenParams = await request.json();
+    
+    // Validate required fields
+    if (!body.tokenId) {
+      return NextResponse.json(
+        { error: 'Token ID is required' },
+        { status: 400 }
+      );
+    }
+
+    // Validate token ID format
+    if (!/^\d+\.\d+\.\d+$/.test(body.tokenId)) {
+      return NextResponse.json(
+        { error: 'Invalid token ID format. Expected format: 0.0.123' },
+        { status: 400 }
+      );
+    }
+
+    // Validate amount for fungible tokens
+    if (body.amount !== undefined && (body.amount <= 0 || !Number.isInteger(body.amount))) {
+      return NextResponse.json(
+        { error: 'Amount must be a positive integer' },
+        { status: 400 }
+      );
+    }
+
+    // Minted by the operator account (it holds the supply key)
+    const result = await htsManager.mintToken({ tokenId: body.tokenId, amount: body.amount });
+    
+    return NextResponse.json({
+      success: true,
+      data: result
+    });
+
+  } catch (error) {
+    console.error('Token minting error:', error);
+    
+    return NextResponse.json(
+      { 
+        error: 'Failed to mint token',
+        details: error instanceof Error ? error.message : 'Unknown error'
+      },
+      { status: 500 }
+    );
+  }
+}
+

@@ -32,7 +32,8 @@ function nextContext(rootPath: string): ProjectContext {
 const CREDENTIALS = 'Set HEDERA_ACCOUNT_ID and HEDERA_PRIVATE_KEY in .env.local (server-side only, never NEXT_PUBLIC_). ' +
   'Get a free testnet account at https://portal.hedera.com/faucet';
 const ADMIN_TOKEN = 'Set ADMIN_API_TOKEN in .env.local (server-only, never NEXT_PUBLIC_) to a long random string. ' +
-  'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default).';
+  'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default). ' +
+  'They are rate-limited to 10 calls per minute per IP (ADMIN_RATE_LIMIT_PER_MINUTE); the limit is per server instance, see lib/hedera/admin-guard.ts.';
 const WALLETCONNECT = 'Set NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID (public, safe in the browser) from a free project at https://cloud.reown.com. ' +
   'The wallet lets users sign their own transactions; the operator never signs for them.';
 

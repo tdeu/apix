@@ -209,3 +209,43 @@ export async function GET(request: NextRequest) {
     expect(find(root, 'hedera/operator-signs-for-user')).toHaveLength(0);
   });
 });
+
+// APIX-91: the rules against real generator output, old and new.
+describe('generated admin routes', () => {
+  const OLD = path.join(__dirname, 'fixtures', 'pre-apix-53');
+  const oldRoute = (name: string) => fs.readFileSync(path.join(OLD, `${name}.route.txt`), 'utf8');
+
+  it('fire on the routes the generator wrote before users signed their own transactions', () => {
+    const root = project({
+      'package.json': NEXT_PKG,
+      'src/app/api/tokens/create/route.ts': oldRoute('create'),
+      'src/app/api/tokens/mint/route.ts': oldRoute('mint'),
+      'src/app/api/tokens/transfer/route.ts': oldRoute('transfer'),
+    });
+    const unprotected = find(root, 'hedera/unprotected-operator-route').map(f => [f.file, f.severity]).sort();
+    expect(unprotected).toEqual([
+      ['src/app/api/tokens/create/route.ts', 'warning'],
+      ['src/app/api/tokens/mint/route.ts', 'blocker'],
+      ['src/app/api/tokens/transfer/route.ts', 'blocker'],
+    ]);
+    const forUser = find(root, 'hedera/operator-signs-for-user');
+    expect(forUser.map(f => [f.file, f.severity])).toEqual([['src/app/api/tokens/transfer/route.ts', 'warning']]);
+  });
+
+  it('treat a route whose first statement is the generated admin guard as protected', () => {
+    // No comment or string mentions the token: the guard call alone is the access check
+    const guarded = `import { NextRequest, NextResponse } from 'next/server';
+import { guardAdmin } from '../../../../lib/hedera/admin-guard';
+import { htsManager } from '../../../../lib/hedera/hts-operations';
+export async function POST(request: NextRequest) {
+  const denied = guardAdmin(request);
+  if (denied) return denied;
+  const body = await request.json();
+  const result = await htsManager.mintToken({ tokenId: body.tokenId, amount: body.amount });
+  return NextResponse.json({ result });
+}
+`;
+    const root = project({ 'package.json': NEXT_PKG, 'src/app/api/tokens/mint/route.ts': guarded });
+    expect(find(root, 'hedera/unprotected-operator-route')).toHaveLength(0);
+  });
+});

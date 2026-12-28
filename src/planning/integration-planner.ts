@@ -476,6 +476,8 @@ import {
           templates.push(
             module('utils/common/hedera-client', 'utility', moduleFile(layout, 'hedera-client', '.ts')),
             module('types/common/hedera-types', 'utility', moduleFile(layout, 'hedera-types', '.ts')),
+            // Rate limit + admin token check shared by the create/mint/transfer routes (APIX-91)
+            module('utils/common/admin-guard', 'utility', moduleFile(layout, 'admin-guard', '.ts')),
             ...['create', 'info', 'mint', 'transfer'].map(route =>
               module(`api/nextjs/tokens/${route}`, 'api', apiRouteFile(layout, `tokens/${route}`))),
             module('hooks/react/useTokens', 'hook', moduleFile(layout, 'use-tokens', '.ts')),
