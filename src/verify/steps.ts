@@ -7,7 +7,8 @@
 // how to render the result.
 
 import { runScan } from '../scan';
-import { ScanResult, Finding, ScanSummary } from '../scan/types';
+import { ScanResult, Finding, ScanSummary, SuppressedFinding } from '../scan/types';
+import { acceptedBlockers } from '../scan/allowlist';
 import { validateMap, MapValidateResult } from '../map';
 import { loadMap, findMapFile } from '../map/parse';
 import { runCheck, CheckOutcome } from '../check';
@@ -80,6 +81,22 @@ export async function chainStep(dir: string, map: MapStepResult, network: Networ
   } catch (error) {
     return { ran: true, error: maskSecrets((error as Error).message) };
   }
+}
+
+// --- accepted blockers ---
+
+/**
+ * The blockers accepted in apix.allowlist.json across the steps that ran, so
+ * verify and the PR comment can list them (the review happens in the PR).
+ */
+export function acceptedInSteps(scan: ScanResult | { error: string }, map: MapStep, checks: CheckStep[]): SuppressedFinding[] {
+  const out: SuppressedFinding[] = [];
+  if ('suppressed' in scan) out.push(...acceptedBlockers(scan.suppressed));
+  if (map.present) out.push(...acceptedBlockers(map.result.suppressed ?? []));
+  for (const step of checks) {
+    if (step.ran && !('error' in step) && step.outcome.kind === 'checked') out.push(...acceptedBlockers(step.outcome.result.suppressed ?? []));
+  }
+  return out;
 }
 
 // --- totals ---

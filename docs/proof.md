@@ -86,6 +86,7 @@ whitespace), at most 1,024 bytes (`publish` refuses anything bigger):
 | `result` | `"pass"` or `"fail"`: the `apix verify` verdict (any blocker fails; whatever the chain could not read is a blocker) |
 | `summary` | Blocker, warning and info counts for `scan`, `map`, and each checked network under `check` |
 | `findings` | `"sha256:"` + the SHA-256 of the sorted ids of the findings that counted, as compact JSON, e.g. `["0a1b…","9f8e…"]` |
+| `accepted` | How many blockers were accepted in `apix.allowlist.json` (with `apix accept`) and so did not count. Absent when there are none, so a proof without it reads as before. `apix proof list` shows it: "PASS, 1 blocker accepted" |
 | `dirty` | `true` only when published from a dirty tree; absent otherwise |
 | `trust` | See below |
 

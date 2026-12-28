@@ -5,7 +5,7 @@
 
 import chalk from 'chalk';
 import { Finding, ScanResult, Severity } from './types';
-import { ALLOWLIST_PATH } from './allowlist';
+import { ALLOWLIST_PATH, acceptedBlockers, acceptedBlockerLines, legacyNotice } from './allowlist';
 
 const LABEL: Record<Severity, string> = {
   blocker: chalk.red.bold('BLOCKER'),
@@ -65,11 +65,14 @@ export function formatScan(result: ScanResult): string {
   if (accepted || inline) {
     out.push(chalk.gray(`Not counted: ${accepted} accepted in ${ALLOWLIST_PATH}, ${inline} warning/info silenced with apix-ignore.`));
   }
+  for (const line of acceptedBlockerLines(acceptedBlockers(result.suppressed))) out.push(chalk.yellow(line));
+  const legacy = legacyNotice(result.legacyAllowlistEntries ?? []);
+  if (legacy) out.push(chalk.gray(legacy));
   if (result.staleAllowlistEntries.length) {
     out.push(chalk.gray(`${result.staleAllowlistEntries.length} allow-list entr${result.staleAllowlistEntries.length === 1 ? 'y matches' : 'ies match'} nothing any more and can be removed.`));
   }
   if (blocker) {
-    out.push(chalk.gray(`Blockers must be fixed before mainnet. To accept one, add its id and a reason to ${ALLOWLIST_PATH} in a reviewed pull request.`));
+    out.push(chalk.gray(`Blockers must be fixed before mainnet. To accept one after review: apix accept <id> --reason "...", then commit ${ALLOWLIST_PATH} in a reviewed pull request.`));
   }
   return out.join('\n');
 }

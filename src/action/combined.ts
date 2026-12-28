@@ -8,8 +8,9 @@
 
 import { ScanResult, ScanSummary } from '../scan/types';
 import { NetworkName } from '../chain/adapter';
-import { MapStep, CheckStep, ZERO, mapSummary, chainSummary, chainUnreadable, tally, exitCodeFor } from '../verify/steps';
-import { findingsTable, ICON } from './comment';
+import { MapStep, CheckStep, ZERO, mapSummary, chainSummary, chainUnreadable, tally, exitCodeFor, acceptedInSteps } from '../verify/steps';
+import { legacyNotice } from '../scan/allowlist';
+import { findingsTable, ICON, acceptedSection, ACCEPT_HINT } from './comment';
 
 export const CI_MARKER = '<!-- apix-ci -->';
 
@@ -138,12 +139,16 @@ export function renderCombinedComment(c: Combined, verdict = combinedVerdict(c))
   else if (verdict.code === 0) head.push('All clear — nothing blocks this merge. ✅');
   else head.push(`${ICON.blocker} **Must be fixed before merging:** ${verdict.reasons.join('; ')}.`);
 
+  const accepted = acceptedSection(acceptedInSteps(c.scan, c.map, c.checks.map(run => run.step)));
+  const legacy = 'legacyAllowlistEntries' in c.scan ? legacyNotice(c.scan.legacyAllowlistEntries ?? []) : null;
   return [
     ...head, '',
     ...scanSection(c.scan), '',
     ...mapSection(c), '',
     ...c.checks.flatMap(run => [...checkSection(run), '']),
     ...(c.chainSkippedByConfig ? [...chainSkippedSection(), ''] : []),
-    `<sub>APIX runs ${c.chainSkippedByConfig ? '`scan` and `map validate` (`check` is off here)' : '`scan`, `map validate` and `check`'} on every PR. To accept a reviewed finding, add its id and a reason to \`apix.allowlist.json\`.</sub>`,
+    ...(accepted.length ? [...accepted, ''] : []),
+    ...(legacy ? [`<sub>${legacy}</sub>`, ''] : []),
+    `<sub>APIX runs ${c.chainSkippedByConfig ? '`scan` and `map validate` (`check` is off here)' : '`scan`, `map validate` and `check`'} on every PR. ${ACCEPT_HINT}</sub>`,
   ].join('\n');
 }

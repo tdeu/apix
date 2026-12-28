@@ -147,10 +147,14 @@ Full reference: [docs/commands.md](docs/commands.md).
   exits 1 when a blocker is found (`--strict` also fails on warnings). Every
   finding has a stable id, and the output says how many files were scanned and
   which were skipped.
-- Accepting a finding: add its id and a reason to `apix.allowlist.json` at
-  the repo root, in a reviewed pull request (put the file under CODEOWNERS).
-  An `apix-ignore` comment only silences warnings and info, never a
-  blocker, so the agent that wrote a problem cannot also hide it.
+- Accepting a finding: `apix accept <id> --reason "..."` records it in
+  `apix.allowlist.json` at the repo root, with who accepted it, when, and a
+  fingerprint of exactly what was reviewed. Commit the file in a reviewed
+  pull request and put it under CODEOWNERS. When the flagged code (or the map
+  or chain value) changes, the acceptance expires and the finding comes back.
+  `verify` and the PR comment list every accepted blocker. An
+  `apix-ignore` comment only silences warnings and info, never a blocker, so
+  the agent that wrote a problem cannot also hide it.
 - `apix rules` writes web3 production rules for coding agents into
   `AGENTS.md` (plus `CLAUDE.md` and a Cursor rule when the project has
   them, and `GEMINI.md` when it has a `GEMINI.md` or a `.gemini/` folder),

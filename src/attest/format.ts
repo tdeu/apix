@@ -63,6 +63,8 @@ export const ProofMessageSchema = z
       check: z.partialRecord(z.enum(NETWORKS), Counts),
     }),
     findings: z.string().regex(SHA256, 'sha256:<64 hex>'),
+    /** Blockers accepted in apix.allowlist.json (APIX-74). Absent when none, so older proofs read the same. */
+    accepted: z.number().int().positive().optional(),
     dirty: z.literal(true).optional(),
     trust: z.enum(TRUST_LEVELS),
   })
@@ -163,6 +165,7 @@ export function buildProof(verify: VerifyResult, facts: ProofFacts): ProofMessag
     result: verify.verdict.verified ? 'pass' : 'fail',
     summary: { scan: verify.scan.summary, map: mapSummary(verify.map), check },
     findings: findingsHash(countedFindingIds(verify)),
+    ...(verify.accepted?.length ? { accepted: verify.accepted.length } : {}),
     ...(facts.dirty ? { dirty: true as const } : {}),
     trust: facts.dirty ? 'self-reported' : 'reproducible',
   };

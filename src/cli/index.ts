@@ -665,7 +665,7 @@ program
   .option('--no-history', 'Skip searching git history for committed keys')
   .option('--strict', 'Also exit 1 on warnings, not only on blockers')
   .option('--sarif <file>', 'Also write the findings as SARIF 2.1.0 (for GitHub code scanning)')
-  .addHelpText('after', '\nExit codes: 0 = nothing blocking, 1 = blockers found (or warnings with --strict), 2 = the scan could not run.\nAccept a reviewed finding by adding its id and a reason to apix.allowlist.json; apix-ignore comments only silence warnings and info.')
+  .addHelpText('after', '\nExit codes: 0 = nothing blocking, 1 = blockers found (or warnings with --strict), 2 = the scan could not run.\nAccept a reviewed finding with apix accept <id> --reason "..." (it expires when the code changes); apix-ignore comments only silence warnings and info.')
   .action(async (options) => {
     try {
       const { runScan } = await import('../scan');
@@ -690,6 +690,50 @@ program
         console.error(chalk.red(`❌ Scan failed: ${message}`));
       }
       process.exit(2);
+    }
+  });
+
+program
+  .command('accept <finding-id>')
+  .description('Accept a reviewed finding in apix.allowlist.json, pinned to the code or value it points at (no keys needed)')
+  .option('--reason <text>', 'Why this is acceptable (required; reviewers read it in the pull request)')
+  .option('--by <who>', 'Who accepts it (default: git user.name <user.email>)')
+  .option('-d, --directory <path>', 'Project directory', '.')
+  .option('--network <network>', 'Also look in apix check findings for this network (testnet or mainnet; read-only)')
+  .option('--no-history', 'Skip searching git history for committed keys')
+  .option('--json', 'Print the result as JSON (for agents and CI)')
+  .addHelpText('after', '\nThe acceptance holds while the flagged code (or the map and chain values) stays the same. When it changes, the finding comes back with "previously accepted on <date> by <who>". Commit apix.allowlist.json in a reviewed pull request.\nRead failures cannot be accepted. Exit codes: 0 = accepted, 1 = refused or unknown id, 2 = could not run.')
+  .action(async (findingId: string, options) => {
+    try {
+      const network = options.network;
+      if (network !== undefined && network !== 'testnet' && network !== 'mainnet') {
+        throw Object.assign(new Error(`--network must be "testnet" or "mainnet", not "${network}".`), { kind: 'invalid' });
+      }
+      const { runAccept } = await import('../scan/accept');
+      const result = await runAccept(options.directory, findingId, { reason: options.reason ?? '', by: options.by, network, history: options.history });
+      if (options.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+      } else {
+        const e = result.entry;
+        console.log(chalk.green(`✔ Accepted ${e.id} (${e.rule}${e.file ? `, ${e.file}${e.line ? `:${e.line}` : ''}` : ''})`));
+        console.log(`  Reason: ${e.reason}`);
+        console.log(`  By: ${e.acceptedBy} · ${e.acceptedAt}`);
+        console.log(chalk.gray(`  Pinned to ${result.covers} (fingerprint ${e.fingerprint}): it expires when that changes.`));
+        if (result.replaced.length) console.log(chalk.gray(`  Replaced: ${result.replaced.join(', ')}`));
+        console.log(chalk.gray(`  Written to ${result.file}: commit it in a pull request so the acceptance is reviewed.`));
+      }
+      process.exit(0);
+    } catch (caught: unknown) {
+      const error = caught as { message?: string; kind?: string } | undefined;
+      const message = maskSecrets(String(error?.message ?? caught));
+      const kind: string = error?.kind ?? 'error';
+      const code = kind === 'unknown-id' || kind === 'refused' || kind === 'invalid' ? 1 : 2;
+      if (options.json) {
+        process.stdout.write(JSON.stringify({ schemaVersion: 1, command: 'accept', error: message, kind }) + '\n');
+      } else {
+        console.error(chalk.red(`❌ ${code === 1 ? 'Not accepted' : 'Accept failed'}: ${message}`));
+      }
+      process.exit(code);
     }
   });
 

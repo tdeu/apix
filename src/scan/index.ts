@@ -11,15 +11,26 @@ import { agentRunRules } from './rules/agent-run';
 import { operatorSigningRules } from './rules/operator-signing';
 import { packageRules } from './rules/packages';
 import { testNetworkRules } from './rules/test-network';
-import { readAllowlist, fingerprint, ALLOWLIST_PATH } from './allowlist';
+import { readAllowlist, fingerprint, identify, applyAllowlist, ALLOWLIST_PATH } from './allowlist';
 import { Finding, RawFinding, ScanResult, SuppressedFinding, summarize } from './types';
 
 export interface ScanOptions {
   /** Also search git history for committed keys (default true) */
   history?: boolean;
+  /**
+   * Apply apix.allowlist.json and apix-ignore comments (default true). apix
+   * accept reads every finding, accepted or not, with false.
+   */
+  allowlist?: boolean;
 }
 
 const SEVERITY_ORDER = { blocker: 0, warning: 1, info: 2 } as const;
+
+/**
+ * Rules whose risk depends on the whole file, not the flagged line (a route's
+ * access check can be anywhere in it): an acceptance covers the whole file.
+ */
+export const FILE_SCOPED_RULES: ReadonlySet<string> = new Set(['hedera/operator-signs-for-user', 'hedera/unprotected-operator-route']);
 
 function withIds(raw: RawFinding[], byRel: Map<string, ScannedFile>): Finding[] {
   const seen = new Map<string, number>();
@@ -29,7 +40,10 @@ function withIds(raw: RawFinding[], byRel: Map<string, ScannedFile>): Finding[] 
     const base = fingerprint(finding, code, 1);
     const occurrence = (seen.get(base) ?? 0) + 1;
     seen.set(base, occurrence);
-    return { ...finding, id: occurrence > 1 ? fingerprint(finding, code, occurrence) : base };
+    const id = occurrence > 1 ? fingerprint(finding, code, occurrence) : base;
+    // What a reviewer accepts: the flagged line, or the whole file for route rules
+    const reviewedCode = file && FILE_SCOPED_RULES.has(finding.rule) ? file.lines.join('\n') : code;
+    return identify(finding, id, { kind: 'scan' }, reviewedCode);
   });
 }
 
@@ -63,18 +77,15 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
   }
 
   const findings: Finding[] = [];
-  const suppressed: SuppressedFinding[] = [];
-  const matchedAllowlist = new Set<string>();
+  if (options.allowlist === false) allowlist.entries = [];
+  // An entry for a check that did not run (git history with --no-history) is neither applied nor stale
+  const accepted = applyAllowlist(withIds(raw, byRel), allowlist.entries, { kind: 'scan' },
+    entry => !checkHistory && entry.rule === 'secrets/key-in-git-history');
+  const suppressed: SuppressedFinding[] = [...accepted.suppressed];
 
-  for (const finding of withIds(raw, byRel)) {
-    const accepted = allowlist.entries.get(finding.id);
-    if (accepted) {
-      matchedAllowlist.add(finding.id);
-      suppressed.push({ id: finding.id, rule: finding.rule, severity: finding.severity, file: finding.file, line: finding.line, by: 'allowlist', reason: accepted.reason });
-      continue;
-    }
+  for (const finding of accepted.findings) {
     const file = finding.file ? byRel.get(finding.file) : undefined;
-    const ignored = file && finding.line ? hasIgnoreComment(file, finding.line) : false;
+    const ignored = options.allowlist !== false && file && finding.line ? hasIgnoreComment(file, finding.line) : false;
     if (ignored && finding.severity !== 'blocker') {
       suppressed.push({ id: finding.id, rule: finding.rule, severity: finding.severity, file: finding.file, line: finding.line, by: 'inline' });
       continue;
@@ -84,7 +95,7 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
       findings.push({
         ...finding,
         message: `${finding.message} An apix-ignore comment is on this line, but comments cannot silence blockers.`,
-        fix: `${finding.fix} If it is truly acceptable, add id ${finding.id} with a reason to ${ALLOWLIST_PATH}, in a reviewed pull request.`,
+        fix: `${finding.fix} If it is truly acceptable, run \`apix accept ${finding.id} --reason "..."\` and commit ${ALLOWLIST_PATH} in a reviewed pull request.`,
       });
       continue;
     }
@@ -107,11 +118,8 @@ export function runScan(directory: string, options: ScanOptions = {}): ScanResul
     gitHistoryShallow: checkHistory && facts.isShallow,
     findings,
     suppressed,
-    // An entry for a check that did not run (git history with --no-history) is not stale
-    staleAllowlistEntries: [...allowlist.entries.values()]
-      .filter(entry => !matchedAllowlist.has(entry.id) && (checkHistory || entry.rule !== 'secrets/key-in-git-history'))
-      .map(entry => entry.id)
-      .sort(),
+    staleAllowlistEntries: accepted.stale,
+    legacyAllowlistEntries: accepted.legacy,
     summary: summarize(findings),
   };
 }

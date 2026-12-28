@@ -6,6 +6,7 @@
 
 import chalk from 'chalk';
 import { Finding, Severity } from '../scan/types';
+import { acceptedBlockerLines, legacyNotice } from '../scan/allowlist';
 import { ValidationError } from '../map/parse';
 import { VerifyResult } from './index';
 
@@ -75,5 +76,8 @@ export function formatVerify(result: VerifyResult): string {
     const b = verdict.blockers;
     out.push(chalk.red.bold(`Not verified: ${b.total} blocker${b.total === 1 ? '' : 's'} (${b.code} code, ${b.map} map, ${b.chain} chain)${warnings}`));
   }
+  for (const line of acceptedBlockerLines(result.accepted ?? [])) out.push(chalk.yellow(line));
+  const legacy = legacyNotice(result.scan.legacyAllowlistEntries ?? []);
+  if (legacy) out.push(chalk.gray(legacy));
   return out.join('\n');
 }
