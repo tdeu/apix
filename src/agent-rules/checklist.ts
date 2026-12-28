@@ -4,7 +4,7 @@
 // file (AGENTS.md / CLAUDE.md / Cursor rules). Written for agents: short,
 // imperative, and specific enough to change what they generate.
 
-export const RULES_VERSION = 4;
+export const RULES_VERSION = 5;
 
 // HBAR unit guidance below follows Hedera's EVM decimals reference:
 // https://docs.hedera.com/evm/differences/hbar-decimals
@@ -51,8 +51,9 @@ so follow these rules for any code that touches keys, tokens, contracts or payme
   Price in tinybars (\`25 * 1e8\` for 25 HBAR), never \`25 ether\`. The JSON-RPC relay takes
   weibars (18 decimals) and converts them to tinybars before the EVM runs, so convert only
   at that client boundary.
-- Local Hardhat or Foundry tests use Ethereum units and will pass with \`ether\` amounts that
-  fail on Hedera. Test anything payable against testnet before trusting it.
+- Test payable and HTS code on Solo (Hedera's local network) or testnet, not only on Hardhat's
+  in-process network: local Hardhat or Foundry tests use Ethereum units and have no HTS
+  precompile, so they pass with \`ether\` amounts and HTS calls that fail on Hedera.
 - A native \`TransferTransaction\` to a contract does not run its receive()/fallback().
   To pay a contract and run its logic, use \`ContractExecuteTransaction().setPayableAmount()\`.
 - Fees follow HIP-1261 (Simple Fees). Do not hardcode fee amounts in contracts or code;

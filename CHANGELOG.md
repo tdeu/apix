@@ -4,6 +4,29 @@
 
 ### Added
 
+- `apix scan` warns about payable or HTS code tested only with Ethereum
+  semantics (APIX-80): `hedera/tests-without-hedera-network` fires when the
+  project has a `payable` Solidity function or uses the HTS precompile
+  (`0x167`, `IHederaTokenService`/`HederaTokenService`, the token-creation
+  calls) and has contract tests (Hardhat `test/`, Foundry `.t.sol`), but no
+  Hedera network is set for them: no network with a Hedera chain id (295,
+  296, 297, 298) or relay URL (Hashio, Solo's `:37546`, the older `:7546`) in
+  `hardhat.config.*` (the in-process `hardhat` network does not count, even
+  with chain id 296), no `--network` to one in `package.json` scripts,
+  Makefile, justfile or GitHub workflows, and no Hedera endpoint in the
+  tests. These tests cannot catch tinybar prices or HTS errors, which is how
+  both APIX-56 agent runs shipped a `25 ether` price with green tests. A
+  warning only; when the setup cannot be read (URLs from env vars or code,
+  spread networks) it does not fire. A Foundry fork of Hedera (`--fork-url`,
+  `[rpc_endpoints]`, `vm.createSelectFork`) does not count as tested on
+  Hedera, since `forge test` still runs in a local EVM: it is reported as
+  `hedera/fork-tests-without-hedera-network` (info), unless a
+  `forge script --broadcast` to Hedera or a Hardhat Hedera network in the
+  same project runs the flows on Hedera. The fix gives the Hardhat network
+  snippet for Solo (`http://127.0.0.1:37546`, chain id 298) and testnet
+  (`https://testnet.hashio.io/api`, 296) with accounts from env vars, and
+  `npx hardhat test --network solo`.
+
 - `apix proof badge` (APIX-46): a README badge for the project's latest
   proof, read from its topic through the public mirror node (no keys). It is a
   static shields.io image, "APIX | verified · <network>", linked to the proof's
@@ -90,6 +113,11 @@
     operator's authority.
 
 ### Changed
+
+- The agent rules (`apix rules`, rules version 5) now say to test payable and
+  HTS code on Solo (Hedera's local network) or testnet, not only on Hardhat's
+  in-process network (APIX-80). It replaces the older "test anything payable
+  against testnet" line. Re-run `apix rules` to update the rules files.
 
 - **Behaviour change (GitHub Action):** an empty `networks` input is now
   refused and fails the job (APIX-98). Before, it checked no chain without

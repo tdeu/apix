@@ -28,7 +28,7 @@ const stripLeadingZeros = (digits: string): string => digits.replace(/^0+(?=\d)/
  * length and newlines, so brace/paren matching and pattern checks never trip on
  * punctuation that lives inside a string or a comment.
  */
-function maskCode(text: string, keepStrings = false): string {
+export function maskCode(text: string, keepStrings = false): string {
   let out = '';
   let state: 'code' | 'lc' | 'bc' | 'str' = 'code';
   let sc = '';
@@ -52,7 +52,7 @@ function maskCode(text: string, keepStrings = false): string {
 }
 
 /** Index of the delimiter that closes the one at `start`, or -1 (on masked text) */
-function matchDelim(s: string, start: number, open: string, close: string): number {
+export function matchDelim(s: string, start: number, open: string, close: string): number {
   let depth = 0;
   for (let i = start; i < s.length; i++) {
     if (s[i] === open) depth++;
@@ -62,7 +62,7 @@ function matchDelim(s: string, start: number, open: string, close: string): numb
 }
 
 /** Split a comma-separated argument list at top nesting level only */
-function splitTopLevel(s: string): string[] {
+export function splitTopLevel(s: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let last = 0;

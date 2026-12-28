@@ -37,7 +37,11 @@ describe('agent checklist content', () => {
     expect(CHECKLIST).toContain('docs.hedera.com');
   });
 
-  it('is published as rules version 4', () => {
-    expect(RULES_VERSION).toBe(4);
+  it('tells agents to test payable and HTS code on Solo or testnet (APIX-80)', () => {
+    expect(CHECKLIST).toContain("Test payable and HTS code on Solo (Hedera's local network) or testnet, not only on Hardhat's\n  in-process network");
+  });
+
+  it('is published as rules version 5', () => {
+    expect(RULES_VERSION).toBe(5);
   });
 });
