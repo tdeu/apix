@@ -38,6 +38,8 @@
     "proof:testnet": "ts-node --transpile-only scripts/testnet-proof.ts",
     "proof:registry": "ts-node --transpile-only scripts/create-proof-registry.ts",
     "metrics": "ts-node --transpile-only scripts/metrics.ts",
+    "costs:estimate": "ts-node --transpile-only scripts/cost-estimate.ts",
+    "fees:measure": "ts-node --transpile-only scripts/measure-fees.ts",
     "audit:mocks": "./scripts/audit-mocks.sh",
     "audit:prod": "node scripts/audit-prod.mjs",
     "release:check": "node scripts/release-check.mjs",

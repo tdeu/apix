@@ -1,0 +1,13 @@
+{
+  "current_rate": {
+    "cent_equivalent": 134300,
+    "expiration_time": 1798455600,
+    "hbar_equivalent": 30000
+  },
+  "next_rate": {
+    "cent_equivalent": 134320,
+    "expiration_time": 1798459200,
+    "hbar_equivalent": 30000
+  },
+  "timestamp": "1798452060.450294104"
+}

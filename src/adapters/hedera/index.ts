@@ -146,6 +146,6 @@ export { MirrorClient, mirrorBaseUrl, mirrorTxId } from './mirror';
 export type { MirrorOptions, FetchLike, FetchResponse, GetResult } from './mirror';
 export { normaliseMirrorKey, EIP1967_SLOTS, addressFromSlot } from './keys';
 export type { MirrorKey } from './keys';
-export { estimateTokenCreate, unsignedTokenCreateBytes } from './fees';
-export type { FeeEstimate, FeeEstimateOptions } from './fees';
+export { estimateTokenCreate, unsignedTokenCreateBytes, estimateCosts, costComponents } from './fees';
+export type { FeeEstimate, FeeEstimateOptions, CostEstimateOptions, CostComponent } from './fees';
 export { HederaDiscovery } from './discover';

@@ -1,0 +1,25 @@
+{
+  "high_volume_multiplier": 1,
+  "network": {
+    "multiplier": 9,
+    "subtotal": 900000
+  },
+  "node": {
+    "base": 100000,
+    "extras": []
+  },
+  "service": {
+    "base": 9000000,
+    "extras": [
+      {
+        "charged": 1,
+        "count": 1,
+        "fee_per_unit": 190000000,
+        "included": 0,
+        "name": "TOKEN_MINT_NFT_BASE",
+        "subtotal": 190000000
+      }
+    ]
+  },
+  "total": 200000000
+}
