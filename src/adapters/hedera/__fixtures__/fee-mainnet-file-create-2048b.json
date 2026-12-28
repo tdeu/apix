@@ -1,0 +1,34 @@
+{
+  "high_volume_multiplier": 1,
+  "network": {
+    "multiplier": 9,
+    "subtotal": 72900000
+  },
+  "node": {
+    "base": 100000,
+    "extras": [
+      {
+        "charged": 800,
+        "count": 2150,
+        "fee_per_unit": 10000,
+        "included": 1350,
+        "name": "PROCESSING_BYTES",
+        "subtotal": 8000000
+      }
+    ]
+  },
+  "service": {
+    "base": 499000000,
+    "extras": [
+      {
+        "charged": 1048,
+        "count": 2048,
+        "fee_per_unit": 1000000,
+        "included": 1000,
+        "name": "STATE_BYTES",
+        "subtotal": 1048000000
+      }
+    ]
+  },
+  "total": 1628000000
+}

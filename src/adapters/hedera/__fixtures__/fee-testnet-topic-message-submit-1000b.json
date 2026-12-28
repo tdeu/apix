@@ -1,0 +1,25 @@
+{
+  "high_volume_multiplier": 1,
+  "network": {
+    "multiplier": 9,
+    "subtotal": 900000
+  },
+  "node": {
+    "base": 100000,
+    "extras": []
+  },
+  "service": {
+    "base": 700000,
+    "extras": [
+      {
+        "charged": 900,
+        "count": 1000,
+        "fee_per_unit": 6800,
+        "included": 100,
+        "name": "CONSENSUS_SUBMIT_MESSAGE_WITHOUT_CUSTOM_FEE_BYTES",
+        "subtotal": 6120000
+      }
+    ]
+  },
+  "total": 7820000
+}

@@ -1,0 +1,16 @@
+{
+  "high_volume_multiplier": 1,
+  "network": {
+    "multiplier": 9,
+    "subtotal": 900000
+  },
+  "node": {
+    "base": 100000,
+    "extras": []
+  },
+  "service": {
+    "base": 9999000000,
+    "extras": []
+  },
+  "total": 10000000000
+}

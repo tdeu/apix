@@ -1,0 +1,25 @@
+{
+  "high_volume_multiplier": 1,
+  "network": {
+    "multiplier": 9,
+    "subtotal": 900000
+  },
+  "node": {
+    "base": 100000,
+    "extras": []
+  },
+  "service": {
+    "base": 0,
+    "extras": [
+      {
+        "charged": 1,
+        "count": 2,
+        "fee_per_unit": 1000000,
+        "included": 1,
+        "name": "TOKEN_TYPES",
+        "subtotal": 1000000
+      }
+    ]
+  },
+  "total": 2000000
+}
