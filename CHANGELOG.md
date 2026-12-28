@@ -181,6 +181,26 @@
 
 ### Changed
 
+- **Behaviour change (generated apps, `apix add consensus`):**
+  `POST /api/consensus/topics` and `POST /api/consensus/messages` are now
+  admin routes (APIX-100). They had no access check, so anyone who could
+  reach them could spend the operator's HBAR and post as the operator (whose
+  key is the topic's submit key by default). They now call `guardAdmin`
+  first, like the `hts` admin routes: rate limit, then
+  `Authorization: Bearer $ADMIN_API_TOKEN` (refused when unset, no default).
+  `add consensus` now also writes `src/lib/hedera/admin-guard.ts` (left
+  alone if `add hts` already wrote the same file). Callers of these routes
+  must send the admin token. The next steps name the admin routes generated
+  and mark them "(admin)".
+  `apix scan`: `hedera/unprotected-operator-route` now also covers routes
+  that call the generated `consensusManager` or `smartContractManager`
+  (before, only `htsManager` and direct SDK use were recognised), and three
+  more operator actions, each a warning: creating an HCS topic (it was
+  described as "creates a token" before), submitting HCS messages, and
+  deploying or executing a contract (`callContract`, a read-only query, is
+  not flagged). A freshly generated `consensus` + `hts` + `wallet` app
+  scans clean of both operator rules (a test enforces this).
+
 - Generated apps (`apix add hts`): the admin routes (`create`, `mint`,
   `transfer`) are now rate-limited (APIX-91). They call a new generated
   module, `src/lib/hedera/admin-guard.ts`, before anything else. It allows

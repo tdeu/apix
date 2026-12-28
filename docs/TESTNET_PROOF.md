@@ -120,6 +120,18 @@ Token Information:
 > nothing to the testnet transactions below. Optional manual check on a
 > running app: call `POST /api/tokens/mint` eleven times within a minute
 > and confirm the 11th answers 429 with a `Retry-After` header.
+>
+> **Consensus routes are admin routes (APIX-100, 2026-12-28).**
+> `POST /api/consensus/topics` and `POST /api/consensus/messages` now pass
+> through the same guard, so the two consensus rows below predate it: the
+> same calls now need `Authorization: Bearer $ADMIN_API_TOKEN`. The
+> operator-signed HCS path itself is unchanged (still proven by section 1,
+> section 2 and those rows). Proven automatically and offline: a test
+> generates `consensus` + `hts` + `wallet` (and `consensus` alone) and
+> asserts `apix scan` reports no `hedera/unprotected-operator-route` or
+> `hedera/operator-signs-for-user`; the routes generated before the change
+> are kept as a fixture and still trip the rule. No new testnet
+> transactions.
 
 Scaffold: `create-next-app@16.3.6 --ts --app --eslint --tailwind --src-dir`
 (the e2e harness settings), Next.js 16.3.6. Each app ran `apix add …` with
