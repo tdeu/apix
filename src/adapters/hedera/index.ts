@@ -149,3 +149,5 @@ export type { MirrorKey } from './keys';
 export { estimateTokenCreate, unsignedTokenCreateBytes, estimateCosts, costComponents } from './fees';
 export type { FeeEstimate, FeeEstimateOptions, CostEstimateOptions, CostComponent } from './fees';
 export { HederaDiscovery } from './discover';
+export { SourcifyVerifier, sourcifyBaseUrl } from './verification';
+export type { SourcifyOptions } from './verification';

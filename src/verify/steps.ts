@@ -11,7 +11,7 @@ import { ScanResult, Finding, ScanSummary, SuppressedFinding } from '../scan/typ
 import { acceptedBlockers } from '../scan/allowlist';
 import { validateMap, MapValidateResult } from '../map';
 import { loadMap, findMapFile } from '../map/parse';
-import { runCheck, CheckOutcome } from '../check';
+import { runCheck, CheckOutcome, CheckOptions } from '../check';
 import { ChainAdapter } from '../chain/adapter';
 import { NetworkName } from '../map/schema';
 import { maskSecrets } from '../utils/secrets';
@@ -71,13 +71,13 @@ export function mapStep(dir: string): MapStepResult {
 }
 
 /** 3. Chain: only when the map is valid and declares the network. A check that throws is reported, never a pass. */
-export async function chainStep(dir: string, map: MapStepResult, network: NetworkName | null, adapter?: ChainAdapter): Promise<CheckStep> {
+export async function chainStep(dir: string, map: MapStepResult, network: NetworkName | null, adapter?: ChainAdapter, checkOptions: CheckOptions = {}): Promise<CheckStep> {
   if (!map.step.present) return { ran: false, skipped: 'no apix.yaml: there is nothing to compare with the chain' };
   if (!map.valid) return { ran: false, skipped: 'the map is invalid: fix it, then the chain can be checked' };
   if (!network) return { ran: false, skipped: 'no network chosen and the map declares none' };
   if (!map.networks.includes(network)) return { ran: false, skipped: `the map does not declare ${network}` };
   try {
-    return { ran: true, outcome: await runCheck(dir, network, adapter) };
+    return { ran: true, outcome: await runCheck(dir, network, adapter, checkOptions) };
   } catch (error) {
     return { ran: true, error: maskSecrets((error as Error).message) };
   }

@@ -50,7 +50,11 @@ function tokenLines(map: ProductionMap): string[] {
     if (token.supply_type !== undefined) fields.push(`${token.supply_type}${token.max_supply !== undefined ? ` max ${token.max_supply}` : ''}`);
     if (token.treasury !== undefined) fields.push(`treasury ${token.treasury}`);
 
-    const keyEntries = TOKEN_KEY_ROLES.filter(r => token.keys[r] !== undefined).map(r => `${r} ${token.keys[r]}`);
+    // A key may name a contract that manages the token (APIX-55): say so, so it is not read as a holder
+    const keyEntries = TOKEN_KEY_ROLES.filter(r => token.keys[r] !== undefined).map(r => {
+      const ref = token.keys[r]!;
+      return ref !== 'none' && !map.holders[ref] && map.contracts[ref] ? `${r} ${ref} (contract)` : `${r} ${ref}`;
+    });
     const keysPart = keyEntries.length
       ? `keys: ${keyEntries.join(', ')}${Object.values(token.keys).includes('none') ? ' (none = must not exist)' : ''}`
       : '';

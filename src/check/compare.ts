@@ -6,7 +6,7 @@
 // own finding — never a silent "match".
 
 import { ProductionMap, MapHolder } from '../map/schema';
-import { NetworkName, NormalisedKey, AccountInfo, TokenInfo, ContractInfo, TOKEN_KEY_ROLES } from '../chain/adapter';
+import { NetworkName, NormalisedKey, AccountInfo, TokenInfo, ContractInfo, ContractVerification, TOKEN_KEY_ROLES } from '../chain/adapter';
 import { RawFinding } from '../scan/types';
 
 const MAP_FILE = 'apix.yaml';
@@ -20,6 +20,10 @@ export interface ChainSnapshot {
   contracts: Record<string, ContractInfo>;
   /** Accounts of holders that declare an account on this network */
   holderAccounts: Record<string, AccountInfo>;
+  /** Source verification of the contracts that were read; absent when it was not looked up (APIX-55) */
+  verification?: Record<string, ContractVerification>;
+  /** The verification service's name, for messages */
+  verificationService?: string;
 }
 
 type LineOf = (path: Array<string | number>) => number | undefined;
@@ -158,6 +162,108 @@ function keySlotFindings(args: {
   })];
 }
 
+/**
+ * A token key the map gives to a contract (e.g. `supply: Minter`): the contract
+ * mints, freezes, wipes or pauses through the token service, which accepts it
+ * only if the contract's id is in that token key (a contract-id or delegatable
+ * contract-id key; the two read the same here). APIX-55.
+ *
+ * Limit: threshold keys are read flattened, so a contract inside a nested m-of-n
+ * list is seen as a direct member of the outer list.
+ */
+function contractKeySlotFindings(args: {
+  contractName: string;
+  /** The contract as read on this network; undefined when it has no id here */
+  contract?: ContractInfo;
+  chainKey: NormalisedKey;
+  network: NetworkName;
+  label: string;
+  line?: number;
+}): RawFinding[] {
+  const { contractName, contract, chainKey, network, label, line } = args;
+
+  if (!contract) {
+    return [authority({
+      rule: 'check/holder-unresolved', severity: 'warning',
+      title: 'Cannot verify a key: the contract has no id on this network',
+      message: `The map says contract "${contractName}" manages ${label}, but "${contractName}" has no id on ${network}, so it cannot be matched to the chain key.`,
+      fix: `Add contract "${contractName}"'s id for ${network} to the map.`,
+      file: MAP_FILE, line,
+    })];
+  }
+
+  if (contract.read.state !== 'ok') {
+    return [authority({
+      rule: 'check/holder-unreadable', severity: 'blocker',
+      title: 'Cannot verify a key: the contract could not be read',
+      message: `The map says contract "${contractName}" manages ${label}, but the contract ${contract.contractId} could not be read (${contract.read.reason ?? contract.read.state}).`,
+      fix: `Check the contract id and the network, then run check again.`,
+      file: MAP_FILE, line,
+    })];
+  }
+
+  if (chainKey.kind === 'none') {
+    return [authority({
+      rule: 'check/key-missing', severity: 'warning',
+      title: 'A declared key is not set on-chain',
+      message: `The map says contract "${contractName}" (${contract.contractId}) manages ${label}, but the chain has no key there, so the contract cannot use it.`,
+      fix: `Set the key on-chain to contract ${contract.contractId}, or change the map to "none" if it should not exist.`,
+      file: MAP_FILE, line,
+    })];
+  }
+
+  const inKey = chainKey.contractIds.includes(contract.contractId);
+  if (inKey && chainKey.kind === 'contract') return [];
+  if (inKey && chainKey.kind === 'threshold') {
+    if ((chainKey.threshold ?? 1) <= 1) return [];
+    return [authority({
+      rule: 'check/contract-key-needs-cosigner', severity: 'warning',
+      title: 'A contract is in a token key but cannot act alone',
+      message: `The map says contract "${contractName}" (${contract.contractId}) manages ${label}. On-chain the key is ${describeKey(chainKey)} that includes the contract, so every call also needs ${(chainKey.threshold ?? 1) - 1} other signature${(chainKey.threshold ?? 1) - 1 === 1 ? '' : 's'}. The contract cannot use the key on its own.`,
+      fix: `If the contract should act alone, set the key to the contract's id (or a 1-of-n list that includes it). If co-signing is intended, record that in the map's caveats.`,
+      file: MAP_FILE, line,
+    })];
+  }
+
+  return [authority({
+    rule: 'check/contract-not-in-token-key', severity: 'blocker',
+    title: 'A contract that manages a token is not in the token key',
+    message: `The map says contract "${contractName}" (${contract.contractId}) manages ${label}, but on-chain that key is ${describeKey(chainKey)}, which does not include the contract. Calls from the contract that need this key will fail.`,
+    fix: `Update the token key on-chain to contract ${contract.contractId} (a contract-id key; this needs the token's admin key), or change the map to name whoever actually holds the key.`,
+    file: MAP_FILE, line,
+  })];
+}
+
+/** HashScan's page for a contract, where its verification shows */
+function hashscanContract(network: NetworkName, contractId: string): string {
+  return `https://hashscan.io/${network}/contract/${contractId}`;
+}
+
+/**
+ * A contract whose source is not publicly verified (info). An answer that could
+ * not be had is its own info finding, never read as verified (APIX-55).
+ */
+function verificationFindings(name: string, info: ContractInfo, verified: ContractVerification, snapshot: ChainSnapshot, line?: number): RawFinding[] {
+  const service = snapshot.verificationService ?? 'the verification service';
+  if (verified.state === 'verified') return [];
+  if (verified.state === 'unverified') {
+    return [authority({
+      rule: 'check/contract-unverified', severity: 'info',
+      title: 'A contract\'s source is not verified on HashScan',
+      message: `Contract "${name}" (${info.contractId}) has no verified source on ${service} for ${snapshot.network}, so users and reviewers cannot read the code they are trusting.`,
+      fix: `Verify the contract's source (HashScan's "Verify contract", or the Hardhat/Foundry Sourcify plugin), then check ${hashscanContract(snapshot.network, info.contractId)}.`,
+      file: MAP_FILE, line,
+    })];
+  }
+  return [authority({
+    rule: 'check/contract-verification-unreadable', severity: 'info',
+    title: 'Could not confirm whether a contract\'s source is verified',
+    message: `Could not ask ${service} whether contract "${name}" (${info.contractId}) is verified on ${snapshot.network}: ${verified.reason ?? 'no answer'}. This is not a pass.`,
+    fix: `Run check again later, or look at ${hashscanContract(snapshot.network, info.contractId)}.`,
+    file: MAP_FILE, line,
+  })];
+}
+
 /** Leading zeros stripped, for comparing smallest-unit supplies as strings (no Number) */
 function stripLeadingZeros(digits: string): string {
   return digits.replace(/^0+(?=\d)/, '');
@@ -285,6 +391,20 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
     for (const role of TOKEN_KEY_ROLES) {
       const declared = token.keys[role];
       if (declared === undefined) continue; // role left out: not checked
+      if (declared !== 'none' && !map.holders[declared] && map.contracts[declared]) {
+        // The map says a contract manages the token through this key (APIX-55)
+        const contract = snapshot.contracts[declared];
+        const subject = `tokens.${symbol}.keys.${role}`;
+        findings.push(...about(subject, {
+          declared, contract: declared,
+          contractId: contract?.contractId ?? null, contractState: contract?.read.state ?? null,
+          chainKey: info.keys[role],
+        }, contractKeySlotFindings({
+          contractName: declared, contract, chainKey: info.keys[role], network: snapshot.network,
+          label: `token "${symbol}" ${role} key`, line: lineOf(['tokens', symbol, 'keys', role]),
+        })));
+        continue;
+      }
       findings.push(...compareKeySlot({
         declared, chainKey: info.keys[role], holder: holderOf(declared),
         holderAccount: declared !== 'none' ? snapshot.holderAccounts[declared] : undefined,
@@ -320,6 +440,9 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
       selfContractId: info.contractId,
     }));
     // EVM upgrade right
+    const verified = snapshot.verification?.[name];
+    if (verified) findings.push(...about(`contracts.${name}.verification`, { contractId: info.contractId, evmAddress: info.evmAddress ?? null, state: verified.state },
+      verificationFindings(name, info, verified, snapshot, lineOf(['contracts', name, 'id']))));
     const upgradeBy = contract.upgrade !== 'none' ? snapshot.holderAccounts[contract.upgrade.by] : undefined;
     findings.push(...about(`contracts.${name}.upgrade`, { declared: contract.upgrade, proxy: info.proxy, holderAccount: accountFacts(upgradeBy) },
       compareUpgrade(name, contract.upgrade, info, snapshot, lineOf)));

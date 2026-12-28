@@ -50,6 +50,12 @@ describe('buildBrief', () => {
     expect(brief.length).toBeLessThanOrEqual(2800);
   });
 
+  it('marks a token key held by a contract (APIX-55)', () => {
+    const map = REWARD_MAP.replace('supply: operator,', 'supply: Minter,') + 'contracts:\n  Minter: { id: { testnet: 0.0.300 } }\n';
+    const brief = buildBrief(project({ 'apix.yaml': map }))!;
+    expect(brief).toContain('keys: admin operator, supply Minter (contract), freeze none');
+  });
+
   it('caps a large map at 2800 chars, tokens and caveats before contracts, ending with …more', () => {
     const tokens = Array.from({ length: 20 }, (_, i) =>
       `  TOK${i}:\n    id: { testnet: 0.0.${300 + i} }\n    decimals: ${i % 18}\n    caveats:\n      - "Caveat number ${i}: this behaviour is assumed and was not verified on-chain in this change."\n      - "Second caveat ${i}: only the owner can perform the privileged action here."`,
