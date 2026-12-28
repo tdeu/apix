@@ -154,6 +154,24 @@
 
 ### Changed
 
+- Generated apps (`apix add hts`): the admin routes (`create`, `mint`,
+  `transfer`) are now rate-limited (APIX-91). They call a new generated
+  module, `src/lib/hedera/admin-guard.ts`, before anything else. It allows
+  10 calls per minute per client IP (set `ADMIN_RATE_LIMIT_PER_MINUTE` to
+  change it), then answers HTTP 429 with a `Retry-After` header. The limit
+  runs before the admin token check, so failed guesses count. The
+  `Authorization: Bearer $ADMIN_API_TOKEN` check moved into the same module
+  and now compares the token in constant time. It still refuses when
+  `ADMIN_API_TOKEN` is unset, with no default. Known limits, documented in
+  [docs/integrations.md](docs/integrations.md#admin-rate-limit): the counts
+  are kept in memory per server instance, so on serverless hosts use a
+  shared store such as Upstash for one shared limit; the client IP comes from
+  `x-forwarded-for`, which is only trustworthy behind a host or proxy that
+  sets it. `apix scan` recognises a `guardAdmin(...)` or `requireAdmin(...)`
+  call as an access check for `hedera/unprotected-operator-route` and
+  `hedera/operator-signs-for-user`. A newly generated `hts` + `wallet` app
+  scans clean of both rules (a test now enforces this).
+
 - The agent rules (`apix rules`, rules version 5) now say to test payable and
   HTS code on Solo (Hedera's local network) or testnet, not only on Hardhat's
   in-process network (APIX-80). It replaces the older "test anything payable
