@@ -36,8 +36,12 @@ function isServerApiRoute(rel: string): boolean {
 
 // Only consider routes that actually touch Hedera. Without this gate a plain
 // REST endpoint would be judged by rules that have nothing to say about it.
+// The generated managers (htsManager, consensusManager, smartContractManager)
+// sign with the operator, so a route that calls one touches Hedera even when it
+// imports nothing from the SDK itself (APIX-100: the consensus routes did not
+// pass this gate before, so their missing access check went unreported).
 const HEDERA_HINT =
-  /@(?:hashgraph|hiero-ledger)\/sdk|TransferTransaction|TokenAssociateTransaction|TokenMintTransaction|TokenCreateTransaction|TopicCreateTransaction|htsManager|hts-operations|\bAccountId\b|\bTokenId\b|\bHbar\b/;
+  /@(?:hashgraph|hiero-ledger)\/sdk|TransferTransaction|TokenAssociateTransaction|TokenMintTransaction|TokenCreateTransaction|TopicCreateTransaction|TopicMessageSubmitTransaction|ContractCreateTransaction|ContractCreateFlow|ContractExecuteTransaction|htsManager|hts-operations|consensusManager|consensus-operations|smartContractManager|smart-contract-operations|\bAccountId\b|\bTokenId\b|\bHbar\b/;
 
 // --- comment/string masking (so patterns never match inside a string or a
 //     comment, and paren matching is reliable); preserves length and newlines ---
@@ -156,7 +160,30 @@ const ACCOUNT_CARRYING_OP =
 const TRANSFER_PRESENT = /\bnew\s+TransferTransaction\b|\.\s*(?:addTokenTransfer|addHbarTransfer|addNftTransfer|transfer[A-Za-z]*|sendToken[A-Za-z]*|sendHbar[A-Za-z]*)\s*\(/;
 const MINT_OP = /\bnew\s+TokenMintTransaction\b|\.\s*mintToken\s*\(|\.\s*mint\s*\(/;
 // Creating a token or a topic spends operator HBAR but does not move existing assets.
-const CREATE_OP = /\bnew\s+TokenCreateTransaction\b|\bnew\s+TopicCreateTransaction\b|\.\s*create(?:Fungible|NonFungible)?Token\s*\(|\.\s*createTopic\s*\(/;
+const CREATE_OP = /\bnew\s+TokenCreateTransaction\b|\.\s*create(?:Fungible|NonFungible)?Token\s*\(/;
+const TOPIC_CREATE_OP = /\bnew\s+TopicCreateTransaction\b|\.\s*createTopic\s*\(/;
+// Submitting an HCS message: the operator pays and signs, also as the topic's
+// submit key (APIX-92 topics default to the operator's key), so an open route
+// lets anyone post as the operator.
+const MESSAGE_SUBMIT_OP = /\bnew\s+TopicMessageSubmitTransaction\b|\.\s*submitMessage\s*\(/;
+// Deploying or calling a contract with a state change, paid and signed by the
+// operator (callContract is a read-only query and is not matched).
+const CONTRACT_OP = /\bnew\s+(?:ContractCreateTransaction|ContractExecuteTransaction)\b|\bnew\s+ContractCreateFlow\b|\.\s*(?:deployContract|executeContract)\s*\(/;
+
+/**
+ * Operator actions rule 2 looks for, most serious first. spendsAuthority: it
+ * mints or moves the treasury's assets (a blocker when no middleware exists);
+ * the others spend operator HBAR or act under the operator's key without moving
+ * existing assets (always a warning).
+ */
+const OPERATOR_ACTIONS: Array<{ re: RegExp; action: string; spendsAuthority: boolean }> = [
+  { re: MINT_OP, action: 'mints tokens', spendsAuthority: true },
+  { re: TRANSFER_PRESENT, action: 'transfers tokens or HBAR from the treasury', spendsAuthority: true },
+  { re: CREATE_OP, action: 'creates a token', spendsAuthority: false },
+  { re: TOPIC_CREATE_OP, action: 'creates an HCS topic', spendsAuthority: false },
+  { re: MESSAGE_SUBMIT_OP, action: 'submits HCS messages (as the topic\'s submit key, when it is the operator)', spendsAuthority: false },
+  { re: CONTRACT_OP, action: 'deploys or executes a contract', spendsAuthority: false },
+];
 
 // --- access checks ------------------------------------------------------------
 
@@ -230,18 +257,15 @@ function operatorSignsForUser(file: ScannedFile, masked: string, objs: Set<strin
 
 function unprotectedOperatorRoute(file: ScannedFile, masked: string, authed: boolean, middlewareExists: boolean): Finding | null {
   if (authed) return null;
-  const mints = MINT_OP.test(masked);
-  const transfers = TRANSFER_PRESENT.test(masked);
-  const creates = CREATE_OP.test(masked);
-  if (!mints && !transfers && !creates) return null;
+  const found = OPERATOR_ACTIONS.find(op => op.re.test(masked));
+  if (!found) return null;
 
-  const match = (mints ? MINT_OP : transfers ? TRANSFER_PRESENT : CREATE_OP).exec(masked)!;
+  const match = found.re.exec(masked)!;
   const line = lineOfIndex(masked, match.index);
-  const spendsAuthority = mints || transfers; // moves/creates token supply or sends the treasury's assets
   // Unambiguous (blocker) only when it spends authority AND no middleware exists
   // at all; if a middleware file is present we may just not recognise its gate.
-  const severity: Finding['severity'] = spendsAuthority && !middlewareExists ? 'blocker' : 'warning';
-  const action = mints ? 'mints tokens' : transfers ? 'transfers tokens or HBAR from the treasury' : 'creates a token';
+  const severity: Finding['severity'] = found.spendsAuthority && !middlewareExists ? 'blocker' : 'warning';
+  const action = found.action;
   return {
     rule: 'hedera/unprotected-operator-route',
     area: 'authority',
