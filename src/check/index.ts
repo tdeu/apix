@@ -5,7 +5,8 @@
 // reported as a finding, never counted as a match.
 
 import * as path from 'path';
-import { Finding, ScanSummary, summarize } from '../scan/types';
+import { Finding, ScanSummary, SuppressedFinding, summarize } from '../scan/types';
+import { applyAllowlist, readAllowlist } from '../scan/allowlist';
 import { assignIds } from '../map/findings';
 import { loadMap, ValidationError } from '../map/parse';
 import { ProductionMap, MapHolder } from '../map/schema';
@@ -24,7 +25,12 @@ export interface CheckResult {
   notOnNetwork: string[];
   /** Read accounting: failed = reads that errored (not "not found", which is an answer) */
   reads: { ok: number; notFound: number; failed: number };
+  /** Findings that count */
   findings: Finding[];
+  /** Findings accepted in apix.allowlist.json for this network (APIX-74) */
+  suppressed?: SuppressedFinding[];
+  /** Acceptances for this network that match nothing any more: safe to remove */
+  staleAllowlistEntries?: string[];
   summary: ScanSummary;
 }
 
@@ -54,7 +60,7 @@ function referencedHolders(map: ProductionMap): Set<string> {
   return names;
 }
 
-export async function runCheck(directory: string, network: NetworkName, adapter?: ChainAdapter): Promise<CheckOutcome> {
+export async function runCheck(directory: string, network: NetworkName, adapter?: ChainAdapter, options: { allowlist?: boolean } = {}): Promise<CheckOutcome> {
   const loaded = loadMap(directory);
   if (!loaded.map) {
     return { kind: 'invalid-map', root: directory, map: loaded.rel, errors: loaded.errors };
@@ -95,7 +101,11 @@ export async function runCheck(directory: string, network: NetworkName, adapter?
   }
 
   const snapshot: ChainSnapshot = { network, tokens, contracts, holderAccounts };
-  const findings = assignIds(compareEntities(map, snapshot, loaded.lineOf), loaded.lines);
+  const all = assignIds(compareEntities(map, snapshot, loaded.lineOf), loaded.lines, { kind: 'check', network });
+  const accepted = options.allowlist === false
+    ? { findings: all, suppressed: [], stale: [] }
+    : applyAllowlist(all, readAllowlist(path.resolve(directory)).entries, { kind: 'check', network });
+  const findings = accepted.findings;
 
   const result: CheckResult = {
     schemaVersion: 1,
@@ -107,6 +117,8 @@ export async function runCheck(directory: string, network: NetworkName, adapter?
     notOnNetwork: notOnNetwork.sort(),
     reads,
     findings,
+    suppressed: accepted.suppressed,
+    staleAllowlistEntries: accepted.stale,
     summary: summarize(findings),
   };
   return { kind: 'checked', result };

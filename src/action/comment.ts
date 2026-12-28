@@ -11,8 +11,8 @@
 // comment to the job log instead of failing the job.
 
 import * as fs from 'fs';
-import { ScanResult, Finding } from '../scan/types';
-import { ALLOWLIST_PATH } from '../scan/allowlist';
+import { ScanResult, Finding, SuppressedFinding } from '../scan/types';
+import { ALLOWLIST_PATH, acceptedBlockers, acceptedBlockerLines, legacyNotice } from '../scan/allowlist';
 
 export const MARKER = '<!-- apix-scan -->';
 const MAX_ROWS = 25;
@@ -22,6 +22,18 @@ export const ICON = { blocker: '🔴', warning: '🟡', info: '🔵' } as const;
 function escapeCell(text: string): string {
   return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
+
+/** The accepted blockers, for review in the PR: "**1 blocker accepted:** ..." */
+export function acceptedSection(blockers: SuppressedFinding[]): string[] {
+  const lines = acceptedBlockerLines(blockers).map(escapeCell);
+  if (lines.length === 0) return [];
+  return lines.length === 1
+    ? [`⚠️ **${lines[0].replace(/:/, ':**')}`]
+    : [`⚠️ **${lines[0]}**`, ...lines.slice(1).map(l => l.replace(/^\s*- /, '- '))];
+}
+
+/** Where to accept a finding (shared footer text) */
+export const ACCEPT_HINT = `To accept a reviewed blocker, run \`apix accept <id> --reason "..."\` and commit \`${ALLOWLIST_PATH}\` in a reviewed PR; the acceptance expires when the code changes. \`apix-ignore\` comments only silence warnings.`;
 
 function where(f: Finding): string {
   if (!f.file) return 'repository';
@@ -53,11 +65,16 @@ export function renderComment(result: ScanResult): string {
 
   if (result.findings.length) lines.push('', ...findingsTable(result.findings));
 
+  const blockers = acceptedBlockers(result.suppressed);
+  if (blockers.length) lines.push('', ...acceptedSection(blockers));
+  const legacy = legacyNotice(result.legacyAllowlistEntries ?? []);
+  if (legacy) lines.push('', `<sub>${escapeCell(legacy)}</sub>`);
+
   const accepted = result.suppressed.filter(s => s.by === 'allowlist').length;
   const footer: string[] = [];
   if (accepted) footer.push(`${accepted} accepted in \`${ALLOWLIST_PATH}\``);
   if (result.staleAllowlistEntries.length) footer.push(`${result.staleAllowlistEntries.length} stale allow-list entr${result.staleAllowlistEntries.length === 1 ? 'y' : 'ies'}`);
-  lines.push('', `<sub>${footer.length ? `${footer.join(' · ')} · ` : ''}To accept a blocker, add its id and a reason to \`${ALLOWLIST_PATH}\` in a reviewed PR; \`apix-ignore\` comments only silence warnings.</sub>`);
+  lines.push('', `<sub>${footer.length ? `${footer.join(' · ')} · ` : ''}${ACCEPT_HINT}</sub>`);
   return lines.join('\n');
 }
 

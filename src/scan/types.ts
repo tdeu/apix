@@ -31,15 +31,44 @@ export interface RawFinding {
   line?: number;
   /** Short, masked excerpt of the offending line */
   evidence?: string;
+  /**
+   * Map and check findings: the place in apix.yaml the finding is about, as a
+   * dotted path (e.g. "contracts.Vault.upgrade"). Part of the locator an
+   * acceptance is tied to (APIX-74).
+   */
+  subject?: string;
+  /**
+   * The values a reviewer accepts when accepting this finding (map values,
+   * chain values, commit hashes). Hashed into the fingerprint, never printed:
+   * the finding id assignment drops it. Without it the flagged line is hashed.
+   */
+  reviewed?: unknown;
 }
 
-export interface Finding extends RawFinding {
+/** An acceptance in apix.allowlist.json that no longer covers the code or value it was given for */
+export interface ExpiredAcceptance {
+  id: string;
+  reason: string;
+  acceptedBy?: string;
+  acceptedAt?: string;
+}
+
+export interface Finding extends Omit<RawFinding, 'reviewed'> {
   /**
    * Stable identity: a hash of the rule, the file and the offending code
    * (not the line number), so it survives unrelated edits. Used by the
    * allow-list and to match findings across runs.
    */
   id: string;
+  /**
+   * Hash of exactly what a reviewer accepts (the flagged line, the route file,
+   * the map or chain values): an acceptance holds while this is unchanged.
+   */
+  fingerprint?: string;
+  /** Where the finding is, independent of its content: pairs an expired acceptance with the finding that replaced it */
+  locator?: string;
+  /** Set when an acceptance for this place expired because the code or value changed */
+  expiredAcceptance?: ExpiredAcceptance;
 }
 
 /** A finding that did not count, and why */
@@ -52,6 +81,12 @@ export interface SuppressedFinding {
   /** allowlist: accepted in apix.allowlist.json (reviewed). inline: apix-ignore comment (warnings and info only). */
   by: 'allowlist' | 'inline';
   reason?: string;
+  title?: string;
+  /** Who accepted it and when (apix accept); absent on a legacy entry */
+  acceptedBy?: string;
+  acceptedAt?: string;
+  /** Accepted by an entry with no fingerprint (written before apix accept): it never expires */
+  legacy?: boolean;
 }
 
 export interface ScanSummary {
@@ -76,6 +111,8 @@ export interface ScanResult {
   suppressed: SuppressedFinding[];
   /** Allow-list entries that matched nothing (fixed, or code changed): safe to remove */
   staleAllowlistEntries: string[];
+  /** Legacy allow-list entries (no fingerprint) that matched: they never expire until pinned with apix accept */
+  legacyAllowlistEntries?: string[];
   summary: ScanSummary;
 }
 

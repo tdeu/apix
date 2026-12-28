@@ -4,7 +4,9 @@
 // and, when valid, run the deterministic authority review. Invalid maps are
 // reported as validation errors (exit 2); valid maps with blockers exit 1.
 
-import { Finding, Severity, summarize, ScanSummary } from '../scan/types';
+import * as path from 'path';
+import { Finding, Severity, summarize, ScanSummary, SuppressedFinding } from '../scan/types';
+import { applyAllowlist, readAllowlist } from '../scan/allowlist';
 import { assignIds } from './findings';
 import { reviewMap } from './review';
 import { loadMap, ValidationError } from './parse';
@@ -22,22 +24,33 @@ export interface MapValidateResult {
   valid: boolean;
   /** Why the map is not acceptable (empty when valid) */
   errors: ValidationError[];
-  /** Authority review findings (only when valid) */
+  /** Authority review findings (only when valid) that count */
   findings: Finding[];
+  /** Findings accepted in apix.allowlist.json (APIX-74) */
+  suppressed?: SuppressedFinding[];
+  /** Map acceptances that match nothing any more: safe to remove */
+  staleAllowlistEntries?: string[];
   summary: ScanSummary;
 }
 
-export function validateMap(directory: string): MapValidateResult {
+export interface ReviewOptions {
+  /** Apply apix.allowlist.json (default true). apix accept reads the findings without it. */
+  allowlist?: boolean;
+}
+
+export function validateMap(directory: string, options: ReviewOptions = {}): MapValidateResult {
   const loaded = loadMap(directory);
   const base = { schemaVersion: 1 as const, command: 'map-validate' as const, root: directory, map: loaded.rel, found: loaded.found };
 
   if (!loaded.map) {
-    return { ...base, valid: false, errors: loaded.errors, findings: [], summary: summarize([]) };
+    return { ...base, valid: false, errors: loaded.errors, findings: [], suppressed: [], staleAllowlistEntries: [], summary: summarize([]) };
   }
 
   const raw = reviewMap(loaded.map, loaded.lineOf);
-  const findings = assignIds(raw, loaded.lines);
-  return { ...base, valid: true, errors: [], findings, summary: summarize(findings) };
+  const all = assignIds(raw, loaded.lines, { kind: 'map' });
+  if (options.allowlist === false) return { ...base, valid: true, errors: [], findings: all, suppressed: [], staleAllowlistEntries: [], summary: summarize(all) };
+  const accepted = applyAllowlist(all, readAllowlist(path.resolve(directory)).entries, { kind: 'map' });
+  return { ...base, valid: true, errors: [], findings: accepted.findings, suppressed: accepted.suppressed, staleAllowlistEntries: accepted.stale, summary: summarize(accepted.findings) };
 }
 
 /** Exit code: 0 ok, 1 blockers in a valid map, 2 invalid/missing map */

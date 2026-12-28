@@ -207,3 +207,32 @@ describe('sanitizeRemote (--repo)', () => {
     expect(() => sanitizeRemote(raw)).toThrow(ProofError);
   });
 });
+
+describe('accepted blockers in the proof (APIX-74)', () => {
+  const acceptedBlocker = (i: number) => ({
+    id: `a${i}`.padEnd(16, '0'), rule: 'secrets/private-key-in-source', severity: 'blocker' as const, by: 'allowlist' as const,
+    reason: 'reviewed', acceptedBy: 'Ada <ada@example.com>', acceptedAt: '2026-12-28T10:00:00Z',
+  });
+
+  it('records how many blockers were accepted, only when there are some', () => {
+    expect('accepted' in buildProof(clean, facts())).toBe(false);
+    const proof = buildProof({ ...clean, accepted: [acceptedBlocker(1)] }, facts());
+    expect(proof.accepted).toBe(1);
+    expect(proof.result).toBe('pass'); // an accepted blocker does not count
+    expect(parseProof(encodeProof(proof))).toEqual({ valid: true, value: proof });
+  });
+
+  it('old proofs (no accepted field) still validate, and accepted must be a positive integer', () => {
+    const old = encodeProof(buildProof(clean, facts()));
+    expect(parseProof(old).valid).toBe(true);
+    const withZero = JSON.stringify({ ...JSON.parse(old), accepted: 0 });
+    expect(parseProof(withZero)).toEqual({ valid: false, reason: expect.stringMatching(/^accepted:/) });
+  });
+
+  it('stays under 1,024 bytes with 999 accepted blockers, a long project name and a repo', () => {
+    const many: VerifyResult = { ...clean, accepted: Array.from({ length: 999 }, (_, i) => acceptedBlocker(i)) };
+    const text = encodeProof(buildProof(many, facts({ project: 'p'.repeat(MAX_PROJECT_BYTES), repo: 'https://github.com/some-organisation/some-fairly-long-repository-name' })));
+    expect(JSON.parse(text).accepted).toBe(999);
+    expect(Buffer.byteLength(text)).toBeLessThan(MAX_PROOF_BYTES);
+  });
+});

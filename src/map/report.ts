@@ -7,6 +7,7 @@ import chalk from 'chalk';
 import { Finding, Severity } from '../scan/types';
 import { MapValidateResult } from './index';
 import { ValidationError } from './parse';
+import { acceptanceFooter } from '../scan/allowlist';
 
 const LABEL: Record<Severity, string> = {
   blocker: chalk.red.bold('BLOCKER'),
@@ -45,8 +46,9 @@ export function formatMapValidate(result: MapValidateResult): string {
 
   const { blocker, warning, info } = result.summary;
   out.push(chalk.bold(`\nAPIX map · ${result.map} · valid`));
+  const footer = acceptanceFooter(result.suppressed, result.staleAllowlistEntries).map(line => chalk.gray(line));
   if (result.findings.length === 0) {
-    out.push(chalk.green('✔ No authority problems found in the map.'));
+    out.push(chalk.green('✔ No authority problems found in the map.'), ...footer);
     return out.join('\n');
   }
   for (const f of result.findings) out.push(...finding(f));
@@ -57,6 +59,7 @@ export function formatMapValidate(result: MapValidateResult): string {
     info ? chalk.cyan(`${info} info`) : null,
   ].filter(Boolean);
   out.push(chalk.bold(`Result: ${parts.join(' · ')}`));
-  if (blocker) out.push(chalk.gray('Blockers must be fixed before mainnet.'));
+  out.push(...footer);
+  if (blocker) out.push(chalk.gray('Blockers must be fixed before mainnet. To accept one after review: apix accept <id> --reason "...".'));
   return out.join('\n');
 }

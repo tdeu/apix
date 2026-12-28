@@ -6,11 +6,11 @@
 // never hides the others, and whatever cannot be read is a blocker, never a pass.
 // The steps and the totals live in ./steps, shared with the GitHub Action.
 
-import { ScanResult, Finding, ScanSummary } from '../scan/types';
+import { ScanResult, Finding, ScanSummary, SuppressedFinding } from '../scan/types';
 import { toArtifact } from '../check';
 import { ChainAdapter } from '../chain/adapter';
 import { NetworkName } from '../map/schema';
-import { MapStep, CheckStep, VerifyVerdict, scanStep, mapStep, chainStep, mapSummary, chainSummary, tally, exitCodeFor } from './steps';
+import { MapStep, CheckStep, VerifyVerdict, scanStep, mapStep, chainStep, mapSummary, chainSummary, tally, exitCodeFor, acceptedInSteps } from './steps';
 
 export { NO_MAP_WARNING } from './steps';
 export type { MapStep, CheckStep, VerifyVerdict } from './steps';
@@ -25,6 +25,8 @@ export interface VerifyResult {
   check: CheckStep;
   summary: ScanSummary;
   verdict: VerifyVerdict;
+  /** Blockers accepted in apix.allowlist.json (not counted in the verdict, listed for review) */
+  accepted: SuppressedFinding[];
 }
 
 export interface VerifyOptions {
@@ -41,7 +43,8 @@ export async function runVerify(dir: string, options: VerifyOptions = {}): Promi
   const network: NetworkName | null = options.network ?? (map.valid ? map.networks[0] ?? null : null);
   const check = await chainStep(dir, map, network, options.adapter);
   const { summary, verdict } = tally(scan.summary, mapSummary(map.step), [chainSummary(check)]);
-  return { schemaVersion: 1, command: 'verify', root: scan.root, network, scan, map: map.step, check, summary, verdict };
+  const accepted = acceptedInSteps(scan, map.step, [check]);
+  return { schemaVersion: 1, command: 'verify', root: scan.root, network, scan, map: map.step, check, summary, verdict, accepted };
 }
 
 /** 0 no blockers (or warnings without strict), 1 blockers (or warnings with strict), 2 invalid map */
@@ -68,6 +71,7 @@ export function verifyJson(result: VerifyResult): object {
     },
     summary: result.summary,
     verdict: result.verdict,
+    accepted: result.accepted,
   };
 }
 
@@ -96,5 +100,9 @@ export function verifyArtifact(result: VerifyResult): object {
     },
     summary: result.summary,
     verdict: result.verdict,
+    // Accepted blockers, so the anchored artifact says what was accepted and by whom. Absent when none (old artifacts unchanged).
+    ...(result.accepted.length
+      ? { accepted: result.accepted.map(a => ({ id: a.id, reason: a.reason ?? '', by: a.acceptedBy ?? null, date: a.acceptedAt ?? null })).sort((x, y) => x.id.localeCompare(y.id)) }
+      : {}),
   };
 }

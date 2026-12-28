@@ -32,6 +32,8 @@ export function reviewMap(map: ProductionMap, lineOf: (path: Array<string | numb
         fix: `Hold the admin key with a multisig, or set it to "none" if the token should be immutable.`,
         file: MAP_FILE,
         line: lineOf(['tokens', symbol, 'keys', 'admin']),
+        subject: `tokens.${symbol}.keys.admin`,
+        reviewed: { admin: adminName, holder: holder(adminName) },
       });
     }
     const supplyName = token.keys.supply;
@@ -44,6 +46,8 @@ export function reviewMap(map: ProductionMap, lineOf: (path: Array<string | numb
         fix: `Move the supply key to the signer service holder.`,
         file: MAP_FILE,
         line: lineOf(['tokens', symbol, 'keys', 'supply']),
+        subject: `tokens.${symbol}.keys.supply`,
+        reviewed: { supply: supplyName, holder: holder(supplyName) },
       });
     }
   }
@@ -60,6 +64,8 @@ export function reviewMap(map: ProductionMap, lineOf: (path: Array<string | numb
         fix: `Hold the admin key with a multisig, or set it to "none".`,
         file: MAP_FILE,
         line: lineOf(['contracts', name, 'admin_key']),
+        subject: `contracts.${name}.admin_key`,
+        reviewed: { admin_key: adminName, holder: holder(adminName) },
       });
     }
     if (contract.upgrade !== 'none') {
@@ -73,6 +79,8 @@ export function reviewMap(map: ProductionMap, lineOf: (path: Array<string | numb
           fix: `Require a multisig to upgrade, and add a timelock.`,
           file: MAP_FILE,
           line: lineOf(['contracts', name, 'upgrade', 'by']),
+          subject: `contracts.${name}.upgrade.by`,
+          reviewed: { upgrade: contract.upgrade, holder: holder(by) },
         });
       }
       // Wasabi pattern: the same single holder can both administer and upgrade, with no delay
@@ -85,6 +93,8 @@ export function reviewMap(map: ProductionMap, lineOf: (path: Array<string | numb
           fix: `Split admin and upgrade across different holders, or add a timelock to upgrade so a change can be seen and stopped.`,
           file: MAP_FILE,
           line: lineOf(['contracts', name, 'upgrade']),
+          subject: `contracts.${name}.upgrade`,
+          reviewed: { admin_key: adminName, upgrade: contract.upgrade, holder: holder(adminName) },
         });
       }
     }
@@ -101,6 +111,8 @@ export function reviewMap(map: ProductionMap, lineOf: (path: Array<string | numb
         fix: `Add at least one limit (action, max, per) under this agent.`,
         file: MAP_FILE,
         line: lineOf(['holders', name]),
+        subject: `holders.${name}`,
+        reviewed: h,
       });
     }
   }

@@ -4,6 +4,37 @@
 
 ### Added
 
+- `apix accept <finding-id> --reason "..."` (APIX-74): accepted findings now
+  expire when the code changes. The command records the acceptance in
+  `apix.allowlist.json`, with who accepted it (git user.name and user.email,
+  or `--by`), when, and a fingerprint of exactly what was reviewed:
+  - most code rules: the flagged line;
+  - the two operator-route rules: the whole route file;
+  - a key in git history: the commits that hold it;
+  - a map finding: the map values it is about;
+  - a chain finding: the map and chain values it compared, per network.
+
+  While the fingerprint matches, `scan`, `map validate`, `check` and `verify`
+  don't count the finding. Moving unrelated lines doesn't change that.
+  `map validate` and `check` findings can now be accepted too (before, only
+  `scan` read the allow-list). When the code or value changes, the
+  acceptance expires and the finding comes back with "previously accepted on
+  <date> by <who>: the code changed since".
+
+  `verify`, its `--json` and `--write` artifact, and the PR comments list
+  every accepted blocker ("1 blocker accepted: <id>, reason, by, date"). The
+  HCS proof gets an optional `accepted` count, shown by `apix proof list` as
+  "PASS, 1 blocker accepted". Proofs without it still validate.
+
+  `apix accept` refuses an unknown id, a missing reason, a reason that
+  contains a private key, and any failed chain read (a failed read is never
+  accepted). Entries written by hand before (id and reason only) keep
+  working as before and are listed once per run as "legacy acceptance, no
+  fingerprint: run apix accept again to pin it". Known limit: for rules that
+  trace across files (`hedera/ether-units-for-hbar`,
+  `hedera/tests-without-hedera-network`) only the flagged line is pinned.
+  See [docs/commands.md](docs/commands.md).
+
 - `apix scan` warns about payable or HTS code tested only with Ethereum
   semantics (APIX-80): `hedera/tests-without-hedera-network` fires when the
   project has a `payable` Solidity function or uses the HTS precompile

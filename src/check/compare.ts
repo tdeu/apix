@@ -47,6 +47,17 @@ function authority(f: Omit<RawFinding, 'area' | 'source'>): RawFinding {
 }
 
 /**
+ * Tie findings to the map path they are about and to the map and chain values
+ * that were compared: an acceptance holds only while these are unchanged (APIX-74).
+ */
+function about(subject: string, reviewed: unknown, findings: RawFinding[]): RawFinding[] {
+  return findings.map(f => ({ ...f, subject, reviewed }));
+}
+
+const accountFacts = (account: AccountInfo | undefined) =>
+  account ? { accountId: account.accountId, state: account.read.state, key: account.key, evmAddress: account.evmAddress } : null;
+
+/**
  * Compare one declared key slot (a token role key or a contract admin key) with
  * the chain. Only called when the entity itself was read.
  */
@@ -55,7 +66,12 @@ function isSelfContractKey(key: NormalisedKey, selfContractId?: string): boolean
   return key.kind === 'self' || (key.kind === 'contract' && key.contractIds.length === 1 && key.contractIds[0] === selfContractId);
 }
 
-function compareKeySlot(args: {
+function compareKeySlot(args: Parameters<typeof keySlotFindings>[0] & { subject: string }): RawFinding[] {
+  const { declared, chainKey, holderAccount, subject } = args;
+  return about(subject, { declared, chainKey, holderAccount: accountFacts(holderAccount) }, keySlotFindings(args));
+}
+
+function keySlotFindings(args: {
   declared: string;            // 'none' or a holder name
   chainKey: NormalisedKey;
   holder?: MapHolder;
@@ -165,16 +181,16 @@ function compareTokenProperties(
   const props = info.properties;
 
   const unreadable = (field: string): RawFinding =>
-    authority({
+    ({ ...authority({
       rule: 'check/token-property-unreadable', severity: 'blocker',
       title: 'A token property could not be read from the chain',
       message: `Could not read ${field} for token "${symbol}" from the mirror node, so it was not verified.`,
       fix: `Try again; the mirror node may be busy.`,
       file: MAP_FILE, line: lineOf(['tokens', symbol, field]),
-    });
+    }), subject: `tokens.${symbol}.${field}` });
 
   const mismatch = (field: string, mapValue: string | number, chainValue: string | number, fixedAtCreation: boolean): RawFinding =>
-    authority({
+    ({ ...authority({
       rule: 'check/token-property-mismatch', severity: 'blocker',
       title: `A token's on-chain ${field} differs from the map`,
       message: `The map says token "${symbol}" has ${field} ${mapValue}, but on ${snapshot.network} it has ${chainValue}.` + (fixedAtCreation ? FIXED_AT_CREATION : ''),
@@ -182,7 +198,7 @@ function compareTokenProperties(
         ? `Update the map or the token's symbol so they agree (changing the symbol on-chain needs the admin key).`
         : `If the map is right, this id points at a different token than intended: create the intended token and update its id. If the chain is right, update the map.`,
       file: MAP_FILE, line: lineOf(['tokens', symbol, field]),
-    });
+    }), subject: `tokens.${symbol}.${field}`, reviewed: { field, map: mapValue, chain: chainValue } });
 
   // Plain values: compare when declared; unread → blocker, never a match.
   if (token.symbol !== undefined) {
@@ -214,8 +230,9 @@ function compareTokenProperties(
       findings.push(unreadable('treasury'));
     } else {
       const account = snapshot.holderAccounts[token.treasury];
+      const treasuryFindings: RawFinding[] = [];
       if (!account) {
-        findings.push(authority({
+        treasuryFindings.push(authority({
           rule: 'check/holder-unresolved', severity: 'warning',
           title: 'Cannot verify the treasury: the holder has no account on this network',
           message: `The map says ${token.treasury} is the treasury of token "${symbol}", but ${token.treasury} has no account declared on this network, so it cannot be matched to the chain.`,
@@ -223,7 +240,7 @@ function compareTokenProperties(
           file: MAP_FILE, line,
         }));
       } else if (account.read.state !== 'ok') {
-        findings.push(authority({
+        treasuryFindings.push(authority({
           rule: 'check/holder-unreadable', severity: 'blocker',
           title: 'Cannot verify the treasury: the holder account could not be read',
           message: `The map says ${token.treasury} is the treasury of token "${symbol}", but ${token.treasury}'s account ${account.accountId} could not be read (${account.read.reason ?? account.read.state}).`,
@@ -231,7 +248,7 @@ function compareTokenProperties(
           file: MAP_FILE, line,
         }));
       } else if (account.accountId !== chainTreasury) {
-        findings.push(authority({
+        treasuryFindings.push(authority({
           rule: 'check/treasury-mismatch', severity: 'blocker',
           title: 'A token treasury is not the holder the map names',
           message: `The map says ${token.treasury} is the treasury of token "${symbol}", but on-chain the treasury is ${chainTreasury}.`,
@@ -239,6 +256,7 @@ function compareTokenProperties(
           file: MAP_FILE, line,
         }));
       }
+      findings.push(...about(`tokens.${symbol}.treasury`, { treasury: token.treasury, holderAccount: accountFacts(account), chainTreasury }, treasuryFindings));
     }
   }
 
@@ -254,14 +272,14 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
     const info = snapshot.tokens[symbol];
     if (!info) continue; // no id on this network; recorded separately as notOnNetwork
     if (info.read.state !== 'ok') {
-      findings.push(authority({
+      findings.push(...about(`tokens.${symbol}.id`, { id: info.tokenId, state: info.read.state }, [authority({
         rule: info.read.state === 'not-found' ? 'check/entity-not-found' : 'check/entity-unreadable',
         severity: 'blocker',
         title: info.read.state === 'not-found' ? 'A token in the map is not on this network' : 'A token in the map could not be read',
         message: `Token "${symbol}" (${info.tokenId}) ${info.read.state === 'not-found' ? 'was not found on ' + snapshot.network : 'could not be read (' + (info.read.reason ?? 'error') + ')'}.`,
         fix: info.read.state === 'not-found' ? `Check the token id for ${snapshot.network}, or remove it from the map.` : `Try again; the mirror node may be busy.`,
         file: MAP_FILE, line: lineOf(['tokens', symbol, 'id']),
-      }));
+      })]));
       continue;
     }
     for (const role of TOKEN_KEY_ROLES) {
@@ -271,6 +289,7 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
         declared, chainKey: info.keys[role], holder: holderOf(declared),
         holderAccount: declared !== 'none' ? snapshot.holderAccounts[declared] : undefined,
         label: `token "${symbol}" ${role} key`, line: lineOf(['tokens', symbol, 'keys', role]),
+        subject: `tokens.${symbol}.keys.${role}`,
       }));
     }
     // Decided values (symbol, type, decimals, supply, treasury)
@@ -282,14 +301,14 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
     const info = snapshot.contracts[name];
     if (!info) continue;
     if (info.read.state !== 'ok') {
-      findings.push(authority({
+      findings.push(...about(`contracts.${name}.id`, { id: info.contractId, state: info.read.state }, [authority({
         rule: info.read.state === 'not-found' ? 'check/entity-not-found' : 'check/entity-unreadable',
         severity: 'blocker',
         title: info.read.state === 'not-found' ? 'A contract in the map is not on this network' : 'A contract in the map could not be read',
         message: `Contract "${name}" (${info.contractId}) ${info.read.state === 'not-found' ? 'was not found on ' + snapshot.network : 'could not be read (' + (info.read.reason ?? 'error') + ')'}.`,
         fix: info.read.state === 'not-found' ? `Check the contract id for ${snapshot.network}, or remove it from the map.` : `Try again; the mirror node may be busy.`,
         file: MAP_FILE, line: lineOf(['contracts', name, 'id']),
-      }));
+      })]));
       continue;
     }
     // Hedera-native admin key
@@ -297,10 +316,13 @@ export function compareEntities(map: ProductionMap, snapshot: ChainSnapshot, lin
       declared: contract.admin_key, chainKey: info.adminKey, holder: holderOf(contract.admin_key),
       holderAccount: contract.admin_key !== 'none' ? snapshot.holderAccounts[contract.admin_key] : undefined,
       label: `contract "${name}" admin key`, line: lineOf(['contracts', name, 'admin_key']),
+      subject: `contracts.${name}.admin_key`,
       selfContractId: info.contractId,
     }));
     // EVM upgrade right
-    findings.push(...compareUpgrade(name, contract.upgrade, info, snapshot, lineOf));
+    const upgradeBy = contract.upgrade !== 'none' ? snapshot.holderAccounts[contract.upgrade.by] : undefined;
+    findings.push(...about(`contracts.${name}.upgrade`, { declared: contract.upgrade, proxy: info.proxy, holderAccount: accountFacts(upgradeBy) },
+      compareUpgrade(name, contract.upgrade, info, snapshot, lineOf)));
   }
 
   return findings;

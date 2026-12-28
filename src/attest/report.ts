@@ -79,7 +79,7 @@ export function formatPublish(out: PublishOutcome, network: NetworkName, badge?:
   const { proof, receipt, verify } = out;
   const b = verify.verdict.blockers;
   const head = proof.result === 'pass'
-    ? chalk.green(`✅ Proof published: PASS (${proof.trust})`)
+    ? chalk.green(`✅ Proof published: PASS (${proof.trust})`) + acceptedNote(proof.accepted)
     : chalk.red(`❌ Proof published: FAIL, ${b.total} blocker(s) (code ${b.code}, map ${b.map}, chain ${b.chain}). The failing result is on HCS too.`);
   const lines = [
     head,
@@ -102,6 +102,11 @@ export function formatPublish(out: PublishOutcome, network: NetworkName, badge?:
   return lines.join('\n');
 }
 
+/** ", 1 blocker accepted" when a proof counts accepted blockers (APIX-74) */
+export function acceptedNote(accepted: number | undefined): string {
+  return accepted ? chalk.yellow(`, ${accepted} blocker${accepted === 1 ? '' : 's'} accepted`) : '';
+}
+
 export function formatProofList(list: ProofList, network: NetworkName): string {
   const lines = [`Proof topic ${list.topic.topicId} on ${network}, memo "${list.topic.memo}": ${list.proofs.length} message(s)`];
   for (const flag of list.flags) lines.push(chalk.yellow(`  ⚠️  ${flag}`));
@@ -112,7 +117,7 @@ export function formatProofList(list: ProofList, network: NetworkName): string {
       continue;
     }
     const v = p.parsed.value;
-    const result = v.result === 'pass' ? chalk.green('PASS') : chalk.red('FAIL');
+    const result = (v.result === 'pass' ? chalk.green('PASS') : chalk.red('FAIL')) + acceptedNote(v.accepted);
     const blockers = v.summary.scan.blocker + v.summary.map.blocker + Object.values(v.summary.check).reduce((n, c) => n + (c?.blocker ?? 0), 0);
     lines.push(`  #${p.sequence}  ${at}  ${result}  ${v.trust}  ${v.project}@${v.commit.slice(0, 12)}  ${blockers} blocker(s)  networks: ${v.networks.join(', ') || 'none'}  apix ${v.apix}`);
   }

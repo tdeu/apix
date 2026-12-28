@@ -78,11 +78,17 @@ describe('report', () => {
 
   it('lists proofs and registry entries, invalid ones included', async () => {
     const { ledger, topicId, run } = published({});
-    await run();
+    const out = await run();
     ledger.submit(topicId, 'not a proof');
     const list = strip(formatProofList(await listProofs(ledger.mirror(), topicId), 'testnet'));
     expect(list).toMatch(/#1 .* PASS +reproducible +shop@/);
     expect(list).toMatch(/#2 .* INVALID: not JSON/);
+
+    // A proof with accepted blockers (APIX-74) says so
+    ledger.submit(topicId, JSON.stringify({ ...out.proof, accepted: 1 }));
+    const withAccepted = strip(formatProofList(await listProofs(ledger.mirror(), topicId), "testnet"));
+    expect(withAccepted).toMatch(/#3 .* PASS, 1 blocker accepted +reproducible +shop@/);
+    expect(withAccepted).not.toMatch(/#1 .* accepted/);
 
     const registry = ledger.createTopic('hcs-2:0:86400', true).topicId;
     const dir = gitRepo({ 'apix.yaml': MAP });

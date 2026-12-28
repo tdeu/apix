@@ -200,6 +200,8 @@ export function keysInGitHistory(facts: ProjectFacts): Finding[] {
     title: 'Private key in git history',
     message: `${list.length} commit(s) added or removed a Hedera private key: ${list.slice(0, 5).join('; ')}${list.length > 5 ? '; …' : ''}. Deleting the file later does not remove it from history.`,
     fix: 'Treat the key as leaked: create a new key, move every account and token key to it, and drain anything the old key controls. Rewriting history is optional and does not make the old key safe.',
+    // An acceptance covers these commits: a new commit with a key expires it
+    reviewed: [...commits.keys()].sort(),
   }];
 }
 

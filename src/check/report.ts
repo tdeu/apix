@@ -6,6 +6,7 @@
 import chalk from 'chalk';
 import { Finding, Severity } from '../scan/types';
 import { CheckOutcome } from './index';
+import { acceptanceFooter } from '../scan/allowlist';
 
 const LABEL: Record<Severity, string> = {
   blocker: chalk.red.bold('BLOCKER'),
@@ -40,8 +41,9 @@ export function formatCheck(outcome: CheckOutcome): string {
   if (result.reads.failed > 0) out.push(chalk.yellow(`${result.reads.failed} chain read${result.reads.failed === 1 ? '' : 's'} failed: those keys could not be verified (reported below).`));
   if (result.notOnNetwork.length) out.push(chalk.gray(`Not on ${result.network} (not checked): ${result.notOnNetwork.join(', ')}.`));
 
+  const footer = acceptanceFooter(result.suppressed, result.staleAllowlistEntries).map(line => chalk.gray(line));
   if (result.findings.length === 0) {
-    out.push(chalk.green(`✔ The chain matches the map on ${result.network}.`));
+    out.push(chalk.green(`✔ The chain matches the map on ${result.network}.`), ...footer);
     return out.join('\n');
   }
   for (const f of result.findings) out.push(...finding(f));
@@ -53,6 +55,7 @@ export function formatCheck(outcome: CheckOutcome): string {
     info ? chalk.cyan(`${info} info`) : null,
   ].filter(Boolean);
   out.push(chalk.bold(`Result: ${parts.join(' · ')}`));
+  out.push(...footer);
   if (blocker) out.push(chalk.gray('Blockers mean the chain does not match the map. Fix the chain or the map before mainnet.'));
   return out.join('\n');
 }
