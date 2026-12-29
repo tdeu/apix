@@ -434,6 +434,14 @@ import {
           outputPath: moduleFile(layout, 'consensus-operations', '.ts'),
           variables: {}
         },
+        // Rate limit + admin token check in front of both routes: they spend operator HBAR (APIX-100)
+        {
+          templateId: 'utils/common/admin-guard',
+          templateType: 'utility',
+          framework,
+          outputPath: moduleFile(layout, 'admin-guard', '.ts'),
+          variables: {}
+        },
         ...['topics', 'messages'].map((route): TemplateSelection => ({
           templateId: `api/nextjs/consensus/${route}`,
           templateType: 'api',

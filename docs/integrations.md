@@ -14,7 +14,8 @@ project is restored exactly as it was.
 Two kinds of action, two signers (raised in Hedera's review: keep the
 operator on the backend, let users sign in the frontend):
 
-- **Admin actions — create a token, mint, distribute from the treasury —**
+- **Admin actions — create a token, mint, distribute from the treasury,
+  create an HCS topic, submit an HCS message —**
   are signed on the server by the operator account (`HEDERA_ACCOUNT_ID` /
   `HEDERA_PRIVATE_KEY`). The operator is the treasury and holds the supply
   key. These routes require `Authorization: Bearer $ADMIN_API_TOKEN`
@@ -38,7 +39,7 @@ operator on the backend, let users sign in the frontend):
 ## Admin rate limit
 
 `src/lib/hedera/admin-guard.ts` runs first in every admin route
-(`create`, `mint`, `transfer`). It counts calls per client IP in a fixed
+(`hts`: `create`, `mint`, `transfer`; `consensus`: `topics`, `messages`). It counts calls per client IP in a fixed
 one-minute window: 10 by default, or `ADMIN_RATE_LIMIT_PER_MINUTE`. Over the
 limit the route answers HTTP 429 with a `Retry-After` header (seconds until
 the window ends). The limit is checked before the admin token, so failed
@@ -69,7 +70,7 @@ Set these on the server (e.g. `.env.local`). Never prefix them with
 | `HEDERA_PRIVATE_KEY` | yes | DER-encoded (starts with `302`), or a raw hex ECDSA key. |
 | `HEDERA_NETWORK` | no | `testnet` (default) or `mainnet`. |
 | `HEDERA_MIRROR_NODE_URL` | no | Overrides the mirror node used by the client. |
-| `ADMIN_API_TOKEN` | for admin routes | Server-only shared secret. The token API routes (`create`, `mint`, `transfer`) require `Authorization: Bearer $ADMIN_API_TOKEN`; unset, they refuse. Never prefix with `NEXT_PUBLIC_`. No default. |
+| `ADMIN_API_TOKEN` | for admin routes | Server-only shared secret. The admin API routes (`hts`: `create`, `mint`, `transfer`; `consensus`: `topics`, `messages`) require `Authorization: Bearer $ADMIN_API_TOKEN`; unset, they refuse. Never prefix with `NEXT_PUBLIC_`. No default. |
 | `ADMIN_RATE_LIMIT_PER_MINUTE` | no | Admin calls allowed per client IP per minute (default `10`). A whole number of at least 1; any other value makes the admin routes answer 500 with a clear error. See [Admin rate limit](#admin-rate-limit). |
 | `NEXT_PUBLIC_HEDERA_NETWORK` | no | Public. `testnet` (default) or `mainnet`; used for HashScan links and by the wallet to pick the network. Holds no secret. |
 | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | for `wallet` | Public by design (ships to the browser). A free WalletConnect/Reown project id from https://cloud.reown.com. The wallet service throws a clear error if it is missing. |
@@ -129,9 +130,19 @@ Packages: `@hiero-ledger/sdk`, `server-only`.
 | File | Purpose |
 |---|---|
 | `src/lib/hedera/client.ts` | Shared with `hts` (not rewritten if identical). |
+| `src/lib/hedera/admin-guard.ts` | Shared with `hts` (not rewritten if identical): the rate limit and admin token check in front of both routes. |
 | `src/lib/hedera/consensus-operations.ts` | `consensusManager`: create topic, submit message, with input checks. |
-| `src/app/api/consensus/topics/route.ts` | `POST /api/consensus/topics` `{ "memo"?: string, "openSubmit"?: boolean }` → TopicCreateTransaction |
-| `src/app/api/consensus/messages/route.ts` | `POST /api/consensus/messages` `{ "topicId": "0.0.x", "message": string }` → TopicMessageSubmitTransaction |
+| `src/app/api/consensus/topics/route.ts` | (admin) `POST /api/consensus/topics` `{ "memo"?: string, "openSubmit"?: boolean }` → TopicCreateTransaction |
+| `src/app/api/consensus/messages/route.ts` | (admin) `POST /api/consensus/messages` `{ "topicId": "0.0.x", "message": string }` → TopicMessageSubmitTransaction |
+
+Both routes are **admin** routes (APIX-100): the operator pays for and signs
+every topic and message, and its key is the topic's submit key by default, so
+an open route would let anyone spend the operator's HBAR and post as the
+operator. Like the `hts` admin routes they require
+`Authorization: Bearer $ADMIN_API_TOKEN`, refuse when `ADMIN_API_TOKEN` is
+unset, and answer 429 over the rate limit (see
+[Admin rate limit](#admin-rate-limit)). Before APIX-100 they had no access
+check at all.
 
 Messages are limited to 1024 bytes and memos to 100 bytes (HTTP 400
 otherwise).

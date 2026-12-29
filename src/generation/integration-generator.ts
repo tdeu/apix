@@ -314,6 +314,15 @@ export class IntegrationGenerator {
     const steps: string[] = [];
     const paths = files.map(file => file.path.split(/[\\/]/).join('/'));
 
+    // App Router routes as "METHOD /api/...", with the HTTP methods each file actually exports
+    const routes = files.flatMap(file => {
+      const match = file.path.split(/[\\/]/).join('/').match(/(?:^|\/)app(\/api\/.*)\/route\.ts$/);
+      if (!match) return [];
+      const methods = Array.from(file.content.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\b/g)).map(m => m[1]);
+      return [{ label: `${methods.join(', ') || 'route'} ${match[1]}`, admin: file.content.includes('guardAdmin(') }];
+    });
+    const adminRoutes = routes.filter(route => route.admin).map(route => route.label);
+
     // Server modules read the operator credentials at runtime
     if (files.some(file => file.content.includes('HEDERA_PRIVATE_KEY'))) {
       steps.push(
@@ -326,7 +335,7 @@ export class IntegrationGenerator {
     if (files.some(file => file.content.includes('ADMIN_API_TOKEN'))) {
       steps.push(
         'Set ADMIN_API_TOKEN in .env.local (server-only, never NEXT_PUBLIC_) to a long random string. ' +
-        'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default). ' +
+        `The admin routes${adminRoutes.length ? ` (${adminRoutes.join(', ')})` : ''} require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default). ` +
         'They are rate-limited to 10 calls per minute per IP (ADMIN_RATE_LIMIT_PER_MINUTE); the limit is per server instance, see lib/hedera/admin-guard.ts.'
       );
     }
@@ -340,12 +349,7 @@ export class IntegrationGenerator {
     }
 
     // API routes, with the HTTP methods they actually export
-    for (const file of files) {
-      const match = file.path.split(/[\\/]/).join('/').match(/(?:^|\/)app(\/api\/.*)\/route\.ts$/);
-      if (!match) continue;
-      const methods = Array.from(file.content.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\b/g)).map(m => m[1]);
-      steps.push(`API route: ${methods.join(', ') || 'route'} ${match[1]}`);
-    }
+    for (const route of routes) steps.push(`API route: ${route.label}${route.admin ? ' (admin)' : ''}`);
 
     // Top-level components (not the small building blocks under components/hedera/)
     for (const path of paths.filter(p => /\/components\/[^/]+\.tsx$/.test(p))) {

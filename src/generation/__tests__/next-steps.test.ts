@@ -31,8 +31,9 @@ function nextContext(rootPath: string): ProjectContext {
 
 const CREDENTIALS = 'Set HEDERA_ACCOUNT_ID and HEDERA_PRIVATE_KEY in .env.local (server-side only, never NEXT_PUBLIC_). ' +
   'Get a free testnet account at https://portal.hedera.com/faucet';
-const ADMIN_TOKEN = 'Set ADMIN_API_TOKEN in .env.local (server-only, never NEXT_PUBLIC_) to a long random string. ' +
-  'The create/mint/transfer admin routes require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default). ' +
+// The admin-token step names the admin routes this integration generated
+const adminToken = (routes: string) => 'Set ADMIN_API_TOKEN in .env.local (server-only, never NEXT_PUBLIC_) to a long random string. ' +
+  `The admin routes (${routes}) require Authorization: Bearer $ADMIN_API_TOKEN and refuse without it (no default). ` +
   'They are rate-limited to 10 calls per minute per IP (ADMIN_RATE_LIMIT_PER_MINUTE); the limit is per server instance, see lib/hedera/admin-guard.ts.';
 const WALLETCONNECT = 'Set NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID (public, safe in the browser) from a free project at https://cloud.reown.com. ' +
   'The wallet lets users sign their own transactions; the operator never signs for them.';
@@ -67,12 +68,12 @@ describe('next steps', () => {
   it('hts: credentials, the admin token, the wallet project id, the four routes, the components it generated', async () => {
     expect(await add('hts')).toEqual([
       CREDENTIALS,
-      ADMIN_TOKEN,
+      adminToken('POST /api/tokens/create, POST /api/tokens/mint, POST /api/tokens/transfer'),
       WALLETCONNECT,
-      'API route: POST /api/tokens/create',
+      'API route: POST /api/tokens/create (admin)',
       'API route: GET /api/tokens/info',
-      'API route: POST /api/tokens/mint',
-      'API route: POST /api/tokens/transfer',
+      'API route: POST /api/tokens/mint (admin)',
+      'API route: POST /api/tokens/transfer (admin)',
       'Render <TransactionStatus /> (src/components/TransactionStatus.tsx) from a page',
       'Render <TokenManager /> (src/components/TokenManager.tsx) from a page',
       'Server-side helpers: src/lib/hedera/hts-operations.ts',
@@ -88,11 +89,12 @@ describe('next steps', () => {
     ]);
   });
 
-  it('consensus: credentials and its two routes', async () => {
+  it('consensus: credentials, the admin token and its two admin routes (APIX-100)', async () => {
     expect(await add('consensus')).toEqual([
       CREDENTIALS,
-      'API route: POST /api/consensus/topics',
-      'API route: POST /api/consensus/messages',
+      adminToken('POST /api/consensus/topics, POST /api/consensus/messages'),
+      'API route: POST /api/consensus/topics (admin)',
+      'API route: POST /api/consensus/messages (admin)',
       'Server-side helpers: src/lib/hedera/consensus-operations.ts',
       'Start the dev server: npm run dev',
     ]);

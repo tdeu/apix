@@ -1,12 +1,19 @@
 {{!-- META: {"name": "Consensus Topic API Route", "description": "Next.js App Router route that creates an HCS topic", "language": "typescript"} --}}
 // App Router route handler: app/api/consensus/topics/route.ts
+//
+// ADMIN action: creating a topic is paid and signed by the operator account, so
+// this route is rate-limited and gated by an admin token (lib/hedera/admin-guard.ts).
 import { NextRequest, NextResponse } from 'next/server';
+import { guardAdmin } from '{{importFrom "admin-guard"}}';
 import { consensusManager, ConsensusInputError } from '{{importFrom "consensus-operations"}}';
 
 // POST /api/consensus/topics  { "memo"?: string, "openSubmit"?: boolean }
 // The topic gets the operator's key as submit key unless "openSubmit": true.
 // An open topic lets anyone post to it.
 export async function POST(request: NextRequest) {
+  // Rate limit, then `Authorization: Bearer $ADMIN_API_TOKEN` (server-only; no default)
+  const denied = guardAdmin(request);
+  if (denied) return denied;
   try {
     const body = await request.json().catch(() => ({}));
     const result = await consensusManager.createTopic({

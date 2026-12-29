@@ -249,3 +249,59 @@ export async function POST(request: NextRequest) {
     expect(find(root, 'hedera/unprotected-operator-route')).toHaveLength(0);
   });
 });
+
+// APIX-100: routes that call the other generated managers (consensus, smart
+// contracts) sign with the operator too.
+describe('routes that call the generated consensus and contract managers', () => {
+  const OLD = path.join(__dirname, 'fixtures', 'pre-apix-100');
+  const oldRoute = (name: string) => fs.readFileSync(path.join(OLD, `${name}.route.txt`), 'utf8');
+
+  it('fire on the consensus routes `apix add consensus` generated before they were guarded', () => {
+    const root = project({
+      'package.json': NEXT_PKG,
+      'src/app/api/consensus/topics/route.ts': oldRoute('topics'),
+      'src/app/api/consensus/messages/route.ts': oldRoute('messages'),
+    });
+    const f = find(root, 'hedera/unprotected-operator-route').sort((a, b) => a.file!.localeCompare(b.file!));
+    expect(f.map(x => [x.file, x.severity])).toEqual([
+      ['src/app/api/consensus/messages/route.ts', 'warning'],
+      ['src/app/api/consensus/topics/route.ts', 'warning'],
+    ]);
+    expect(f[0].message).toMatch(/submits HCS messages/);
+    expect(f[1].message).toMatch(/creates an HCS topic/);
+    expect(find(root, 'hedera/operator-signs-for-user')).toHaveLength(0);
+  });
+
+  it('stay quiet on the same routes once they call the admin guard first', () => {
+    const guard = (text: string) => text
+      .replace("import { consensusManager", "import { guardAdmin } from '../../../../lib/hedera/admin-guard';\nimport { consensusManager")
+      .replace(/(export async function POST\(request: NextRequest\) \{\r?\n)/, '$1  const denied = guardAdmin(request);\n  if (denied) return denied;\n');
+    const root = project({
+      'package.json': NEXT_PKG,
+      'src/app/api/consensus/topics/route.ts': guard(oldRoute('topics')),
+      'src/app/api/consensus/messages/route.ts': guard(oldRoute('messages')),
+    });
+    expect(find(root, 'hedera/unprotected-operator-route')).toHaveLength(0);
+  });
+
+  const contractRoute = (call: string) => `import { NextRequest, NextResponse } from 'next/server';
+import { smartContractManager } from '../../../../lib/hedera/smart-contract-operations';
+export async function POST(request: NextRequest) {
+  const body = await request.json();
+  const result = await smartContractManager.${call}({ contractId: body.contractId, functionName: body.fn, gas: 100000 });
+  return NextResponse.json({ result });
+}
+`;
+
+  it('warns on an open route that executes a contract through smartContractManager', () => {
+    const root = project({ 'package.json': NEXT_PKG, 'src/app/api/contract/run/route.ts': contractRoute('executeContract') });
+    const f = find(root, 'hedera/unprotected-operator-route');
+    expect(f.map(x => x.severity)).toEqual(['warning']);
+    expect(f[0].message).toMatch(/deploys or executes a contract/);
+  });
+
+  it('stays quiet on a read-only contract call', () => {
+    const root = project({ 'package.json': NEXT_PKG, 'src/app/api/contract/read/route.ts': contractRoute('callContract') });
+    expect(find(root, 'hedera/unprotected-operator-route')).toHaveLength(0);
+  });
+});
