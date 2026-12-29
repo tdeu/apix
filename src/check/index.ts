@@ -10,8 +10,8 @@ import { applyAllowlist, readAllowlist } from '../scan/allowlist';
 import { assignIds } from '../map/findings';
 import { loadMap, ValidationError } from '../map/parse';
 import { ProductionMap, MapHolder } from '../map/schema';
-import { ChainAdapter, NetworkName, AccountInfo, TokenInfo, ContractInfo } from '../chain/adapter';
-import { HederaAdapter } from '../adapters/hedera';
+import { ChainAdapter, NetworkName, AccountInfo, TokenInfo, ContractInfo, ContractVerifier, ContractVerification } from '../chain/adapter';
+import { HederaAdapter, SourcifyVerifier } from '../adapters/hedera';
 import { compareEntities, ChainSnapshot } from './compare';
 
 export interface CheckResult {
@@ -50,7 +50,8 @@ function holderAccountId(holder: MapHolder | undefined, network: NetworkName): s
 function referencedHolders(map: ProductionMap): Set<string> {
   const names = new Set<string>();
   for (const token of Object.values(map.tokens)) {
-    for (const holder of Object.values(token.keys)) if (holder && holder !== 'none') names.add(holder);
+    // A key may name a contract instead of a holder (APIX-55): that is read as a contract, not an account
+    for (const holder of Object.values(token.keys)) if (holder && holder !== 'none' && map.holders[holder]) names.add(holder);
     if (token.treasury) names.add(token.treasury);
   }
   for (const contract of Object.values(map.contracts)) {
@@ -60,7 +61,18 @@ function referencedHolders(map: ProductionMap): Set<string> {
   return names;
 }
 
-export async function runCheck(directory: string, network: NetworkName, adapter?: ChainAdapter, options: { allowlist?: boolean } = {}): Promise<CheckOutcome> {
+export interface CheckOptions {
+  allowlist?: boolean;
+  /**
+   * Contract source verification (HashScan / Sourcify, APIX-55). false: skip it.
+   * A verifier: use it (tests inject a fixture-backed one). Left out: the real
+   * service, but only when the chain adapter is the real one too, so a test that
+   * injects an adapter never reaches the network by accident.
+   */
+  verification?: false | ContractVerifier;
+}
+
+export async function runCheck(directory: string, network: NetworkName, adapter?: ChainAdapter, options: CheckOptions = {}): Promise<CheckOutcome> {
   const loaded = loadMap(directory);
   if (!loaded.map) {
     return { kind: 'invalid-map', root: directory, map: loaded.rel, errors: loaded.errors };
@@ -100,7 +112,17 @@ export async function runCheck(directory: string, network: NetworkName, adapter?
     holderAccounts[holderName] = account(await chain.getAccount(id));
   }
 
-  const snapshot: ChainSnapshot = { network, tokens, contracts, holderAccounts };
+  // Source verification of the contracts that were read (info only, never a read that counts)
+  const verifier = options.verification === false ? null : options.verification ?? (adapter ? null : new SourcifyVerifier({ network }));
+  let verification: Record<string, ContractVerification> | undefined;
+  if (verifier) {
+    verification = {};
+    for (const [name, info] of Object.entries(contracts)) {
+      if (info.read.state === 'ok') verification[name] = await verifier.verification(info);
+    }
+  }
+
+  const snapshot: ChainSnapshot = { network, tokens, contracts, holderAccounts, verification, verificationService: verifier?.serviceName };
   const all = assignIds(compareEntities(map, snapshot, loaded.lineOf), loaded.lines, { kind: 'check', network });
   const accepted = options.allowlist === false
     ? { findings: all, suppressed: [], stale: [] }

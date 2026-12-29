@@ -94,8 +94,53 @@ describe('parseMap — semantic errors with line numbers', () => {
   it('flags an agent via a non-service', () => expect(has(/must be a service holder/, 7)).toBe(true));
   it('flags a limit on a token that is not in the map', () => expect(has(/limit on token "GONE"/, 7)).toBe(true));
   it('flags an id on an undeclared network', () => expect(has(/network "mainnet", which is not in networks/, 10)).toBe(true));
-  it('flags a token key naming a missing holder', () => expect(has(/admin key names a holder "ghost"/, 11)).toBe(true));
+  it('flags a token key naming neither a holder nor a contract', () =>
+    expect(has(/token "TKN" admin key names "ghost", which is neither a holder under holders nor a contract under contracts/, 11)).toBe(true));
   it('flags a contract upgrade.by naming a missing holder', () => expect(has(/upgrade\.by names a holder "nobody"/, 15)).toBe(true));
+});
+
+describe('token keys held by a contract (APIX-55)', () => {
+  const base = (keys: string, extraHolders = '') => [
+    'apix: 1',
+    'project: p',
+    'networks: [testnet]',
+    'holders:',
+    '  ops: { kind: service, account: { testnet: 0.0.1 } }',
+    extraHolders,
+    'tokens:',
+    '  TKN:',
+    '    id: { testnet: 0.0.2 }',
+    `    keys: ${keys}`,
+    'contracts:',
+    '  Minter: { id: { testnet: 0.0.3 } }',
+    '',
+  ].filter(l => l !== '').join('\n') + '\n';
+
+  it('accepts a token key that names a contract from contracts:', () => {
+    const parsed = parseMap(base('{ admin: ops, supply: Minter, pause: Minter }'));
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.map!.tokens.TKN.keys).toEqual({ admin: 'ops', supply: 'Minter', pause: 'Minter' });
+  });
+
+  it('does not review a contract-held key as a single-key holder', () => {
+    const parsed = parseMap(base('{ admin: Minter, supply: Minter }'));
+    expect(parsed.errors).toEqual([]);
+    expect(reviewMap(parsed.map!, parsed.lineOf)).toEqual([]);
+  });
+
+  it('rejects a name that is both a holder and a contract, on the key line', () => {
+    const text = base('{ supply: Minter }', '  Minter: { kind: person, account: { testnet: 0.0.9 } }');
+    const parsed = parseMap(text);
+    expect(parsed.map).toBeUndefined();
+    const err = parsed.errors.find(e => /both a holder and a contract/.test(e.message));
+    expect(err).toBeDefined();
+    expect(err!.line).toBe(lineContaining(text, 'keys:'));
+  });
+
+  it('still requires a treasury and a contract admin_key to name a holder', () => {
+    const text = base('{ supply: Minter }').replace('    keys:', '    treasury: Minter\n    keys:');
+    expect(parseMap(text).errors.some(e => /treasury names a holder "Minter"/.test(e.message))).toBe(true);
+  });
 });
 
 describe('decided token values — schema and cross-checks', () => {

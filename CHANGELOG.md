@@ -4,6 +4,33 @@
 
 ### Added
 
+- `apix check` and `apix verify`: contracts that manage tokens, and contract
+  source verification (APIX-55).
+  - In `apix.yaml`, a token key may now name a contract from `contracts:`
+    (e.g. `supply: Minter`): the contract manages the token through that
+    key. `map validate` rejects a name that is neither a holder nor a
+    contract, or is both. A token's `treasury` and a contract's `admin_key`
+    still name holders.
+  - `check` then requires the contract's id in that key on-chain (a
+    contract-id or delegatable contract-id key): `check/contract-not-in-token-key`
+    (blocker) when the key leaves it out, `check/contract-key-needs-cosigner`
+    (warning) when it is in an m-of-n key with m > 1, so the contract cannot
+    act alone. An unset key is `check/key-missing` (warning), as for holders.
+    Known limit: threshold keys are read flattened, so a contract inside a
+    nested list counts as a direct member.
+  - Each contract `check` reads is looked up on HashScan's Smart Contract
+    Verification service, which is Sourcify (`server-verify.hashscan.io`
+    redirects to `sourcify.dev/server`; one public GET per contract, no key,
+    only the public EVM address is sent). `check/contract-unverified` (info)
+    when the source is not verified; `check/contract-verification-unreadable`
+    (info) when no answer came, never read as verified. Neither changes the
+    verdict or the exit code. `--no-verification` skips the lookup;
+    `APIX_SOURCIFY_URL` points it at another Sourcify server. The MCP
+    `apix_check` / `apix_verify` tools and the GitHub Action do the lookup
+    too.
+  - `apix brief` marks a contract-held key, e.g. `supply Minter (contract)`.
+  See [docs/map.md](docs/map.md#what-apix-check-compares).
+
 - `apix accept <finding-id> --reason "..."` (APIX-74): accepted findings now
   expire when the code changes. The command records the acceptance in
   `apix.allowlist.json`, with who accepted it (git user.name and user.email,

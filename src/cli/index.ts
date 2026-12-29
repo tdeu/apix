@@ -890,7 +890,8 @@ program
   .option('--json', 'Print the result as JSON (for agents and CI)')
   .option('--write [file]', 'Also write a byte-stable apix/verify.<network>.json (and apix/check.<network>.json)')
   .option('--no-history', 'Skip searching git history for committed keys')
-  .addHelpText('after', '\nExit codes: 0 = no blockers (or warnings without --strict), 1 = blockers (or warnings with --strict), 2 = the map is invalid.\nRuns scan (repo), map validate, then check (public mirror-node GETs only). A failing step never hides the others, and whatever cannot be read is a blocker, never a pass.')
+  .option('--no-verification', "Skip asking HashScan's verification service (Sourcify) whether each contract's source is verified")
+  .addHelpText('after', '\nExit codes: 0 = no blockers (or warnings without --strict), 1 = blockers (or warnings with --strict), 2 = the map is invalid.\nRuns scan (repo), map validate, then check (public mirror-node GETs, plus one public GET per contract to HashScan\'s verification service; skip that with --no-verification). A failing step never hides the others, and whatever cannot be read is a blocker, never a pass.')
   .action(async (dir, options) => {
     const fs = require('fs');
     const path = require('path');
@@ -902,7 +903,7 @@ program
       }
       const { runVerify, verifyExitCode, verifyJson, verifyArtifact } = await import('../verify');
       const { canonicalJson, toArtifact, checkArtifactPath } = await import('../check');
-      const result = await runVerify(directory, { network, history: options.history });
+      const result = await runVerify(directory, { network, history: options.history, verification: options.verification === false ? false : undefined });
 
       if (options.write) {
         const net = result.network ?? 'testnet';
@@ -940,7 +941,8 @@ program
   .option('--strict', 'Also exit 1 on warnings, not only on blockers')
   .option('--sarif <file>', 'Also write the findings as SARIF 2.1.0 (for GitHub code scanning)')
   .option('--write [file]', 'Also write a byte-stable JSON result (default apix.check.<network>.json)')
-  .addHelpText('after', '\nExit codes: 0 = the chain matches the map, 1 = blockers (or warnings with --strict), 2 = the map is invalid/missing or the network is wrong.\nReads are public mirror-node GETs: no keys, no transactions. Whatever cannot be read is reported, never counted as a match.')
+  .option('--no-verification', "Skip asking HashScan's verification service (Sourcify) whether each contract's source is verified")
+  .addHelpText('after', '\nExit codes: 0 = the chain matches the map, 1 = blockers (or warnings with --strict), 2 = the map is invalid/missing or the network is wrong.\nReads are public mirror-node GETs, plus one public GET per contract to HashScan\'s verification service (sourcify.dev; skip with --no-verification): no keys, no transactions. Whatever cannot be read is reported, never counted as a match.')
   .action(async (options) => {
     const fs = require('fs');
     const path = require('path');
@@ -950,7 +952,7 @@ program
         throw new Error(`--network must be "testnet" or "mainnet", not "${network}".`);
       }
       const { runCheck, checkExitCode, checkArtifactPath, toArtifact, canonicalJson, checkJson } = await import('../check');
-      const outcome = await runCheck(options.directory, network);
+      const outcome = await runCheck(options.directory, network, undefined, options.verification === false ? { verification: false } : {});
 
       if (outcome.kind === 'checked') {
         if (options.sarif) {

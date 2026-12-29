@@ -197,6 +197,7 @@ export function createApixMcpServer(options: ApixMcpOptions): McpServer {
       title: 'APIX check',
       description:
         'Compare apix.yaml with the ledger, through public Hedera mirror node reads (no keys, no transactions), and report every difference. ' +
+        'It also asks HashScan\'s verification service (Sourcify, one public GET per contract) whether each contract\'s source is verified (info only). ' +
         'Call before a mainnet launch or after changing keys or roles on-chain. Anything that cannot be read is reported, never counted as a match.',
       inputSchema: {
         directory: directoryArg,
@@ -220,7 +221,7 @@ export function createApixMcpServer(options: ApixMcpOptions): McpServer {
     {
       title: 'APIX verify',
       description:
-        'Answer "is this safe to ship?" with one verdict: run scan (repo), map validate, then check (public mirror-node reads), and report every blocker and warning grouped into code, map and chain. ' +
+        'Answer "is this safe to ship?" with one verdict: run scan (repo), map validate, then check (public mirror-node reads, plus HashScan source verification as info), and report every blocker and warning grouped into code, map and chain. ' +
         'Call before finishing a task that touched Hedera code, keys, roles or the map, and before a mainnet launch. Read-only; no keys, no transactions. A step that cannot read is a blocker, never a pass.',
       inputSchema: {
         directory: directoryArg,

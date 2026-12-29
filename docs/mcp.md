@@ -6,7 +6,9 @@ builds: "is this safe?" and "what does the map allow?", with the same results
 as the CLI.
 
 It runs on your machine over stdio. No account, no network except the public
-mirror-node reads of `apix_check`.
+mirror-node reads of `apix_check` and `apix_verify`, and their one public GET
+per contract to HashScan's verification service (Sourcify) to report
+unverified contracts (info).
 
 ## Tools
 

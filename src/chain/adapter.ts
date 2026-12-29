@@ -140,3 +140,23 @@ export interface ChainDiscovery {
   /** An EVM address (0x…) to the account that has it */
   accountForEvmAddress(address: string): Promise<Resolved>;
 }
+
+/**
+ * Whether a contract's source is publicly verified (APIX-55). Separate from
+ * ChainAdapter: it reads a verification service, not the chain, and is optional.
+ * - verified: the service has a source match (match is its label, e.g. "exact_match")
+ * - unverified: the service answered that it has no match
+ * - error: no answer could be had (reason says why); never read as either
+ */
+export interface ContractVerification {
+  state: 'verified' | 'unverified' | 'error';
+  match?: string;
+  reason?: string;
+}
+
+export interface ContractVerifier {
+  readonly network: NetworkName;
+  /** Where a person can see the verification, for messages */
+  readonly serviceName: string;
+  verification(contract: ContractInfo): Promise<ContractVerification>;
+}

@@ -7,7 +7,7 @@
 // The steps and the totals live in ./steps, shared with the GitHub Action.
 
 import { ScanResult, Finding, ScanSummary, SuppressedFinding } from '../scan/types';
-import { toArtifact } from '../check';
+import { toArtifact, CheckOptions } from '../check';
 import { ChainAdapter } from '../chain/adapter';
 import { NetworkName } from '../map/schema';
 import { MapStep, CheckStep, VerifyVerdict, scanStep, mapStep, chainStep, mapSummary, chainSummary, tally, exitCodeFor, acceptedInSteps } from './steps';
@@ -34,6 +34,8 @@ export interface VerifyOptions {
   history?: boolean;
   /** Injected for tests (recorded chain responses); the CLI uses the real mirror node */
   adapter?: ChainAdapter;
+  /** Contract source verification in the chain step: false skips it (see CheckOptions) */
+  verification?: CheckOptions['verification'];
 }
 
 export async function runVerify(dir: string, options: VerifyOptions = {}): Promise<VerifyResult> {
@@ -41,7 +43,7 @@ export async function runVerify(dir: string, options: VerifyOptions = {}): Promi
   const map = mapStep(dir);
   // Chain: only when the map is valid and declares the chosen network (default: the map's first).
   const network: NetworkName | null = options.network ?? (map.valid ? map.networks[0] ?? null : null);
-  const check = await chainStep(dir, map, network, options.adapter);
+  const check = await chainStep(dir, map, network, options.adapter, options.verification === undefined ? {} : { verification: options.verification });
   const { summary, verdict } = tally(scan.summary, mapSummary(map.step), [chainSummary(check)]);
   const accepted = acceptedInSteps(scan, map.step, [check]);
   return { schemaVersion: 1, command: 'verify', root: scan.root, network, scan, map: map.step, check, summary, verdict, accepted };

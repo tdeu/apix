@@ -139,11 +139,28 @@ one of these. Four kinds:
 
 Each token has an `id` per network and a `keys` block. The roles are `admin`,
 `supply`, `kyc`, `freeze`, `wipe`, `pause`, `fee_schedule`, `metadata`. Each is
-either a holder name or `none`:
+a holder name, a contract name, or `none`:
 
 - a holder name — that holder's account key must hold the role on-chain;
+- a contract name from `contracts:` — the contract manages the token through
+  that key (for example a minter contract that calls the token service to
+  mint), so its id must be in the key on-chain (a contract-id or delegatable
+  contract-id key);
 - `none` — the role must not be set on-chain;
 - a role left out of the map is not checked.
+
+A name must not be both a holder and a contract. A token's `treasury` and a
+contract's `admin_key` still name holders.
+
+```yaml
+tokens:
+  POINTS:
+    id: { testnet: 0.0.5200002 }
+    keys: { admin: board, supply: Minter, pause: Minter }   # Minter is a contract
+contracts:
+  Minter:
+    id: { testnet: 0.0.5200003 }
+```
 
 A token can also record the values it was **decided** to have. On Hedera the
 symbol, type, decimals, supply type and max supply are fixed when the token is
@@ -196,7 +213,7 @@ optional). Not used by `validate` or `check` yet.
 ## What `apix map validate` checks
 
 Structure and cross-references, each error pointing at its line: unknown fields,
-a key or member that names a holder that doesn't exist, a multisig `threshold`
+a key or member that names a holder that doesn't exist (a token key may also name a contract; a name that is both a holder and a contract is an error), a multisig `threshold`
 greater than its `members`, an agent `via` that isn't a service, a limit on a
 token that isn't in the map, and an id on a network not in `networks`.
 
@@ -215,7 +232,12 @@ For every token key, contract admin key and upgrade right in the map, `apix
 check` compares the declaration with the chain and reports: a key held by
 someone other than declared, a key set where the map says `none`, a declared
 multisig that is a single key on-chain, an entity not found on the network, and
-a declared key missing on-chain. It also compares each **decided value** a token
+a declared key missing on-chain. When a token key names a contract, the
+contract's id must be in that key on-chain: a key that leaves it out is a
+blocker (`check/contract-not-in-token-key`), and an m-of-n key with m > 1 that
+includes it is a warning, because the contract cannot use the key alone
+(`check/contract-key-needs-cosigner`). Threshold keys are read flattened, so a
+contract inside a nested list counts as a direct member. It also compares each **decided value** a token
 records — symbol, type, decimals, supply type, max supply and treasury — and
 reports a difference as a blocker (for type, decimals and supply type it notes
 these are fixed at creation, so the id likely points at a different token than
@@ -223,5 +245,15 @@ intended). Anything it could not read (an unreachable mirror node, an account it
 could not fetch, a value the mirror did not return) is reported as its own
 finding, never counted as a match. `--write` saves a byte-stable result to
 `apix/check.<network>.json`.
+
+For each contract it reads, `apix check` also asks HashScan's Smart Contract
+Verification service whether the source is verified. That service is
+[Sourcify](https://sourcify.dev) (`server-verify.hashscan.io` redirects
+there); the lookup is one public GET per contract, with no key, sending only
+the contract's public EVM address. An unverified contract is reported as
+info (`check/contract-unverified`), and an answer that could not be had is
+its own info finding (`check/contract-verification-unreadable`), never a
+pass. Neither changes the verdict. `--no-verification` skips the lookup;
+`APIX_SOURCIFY_URL` points it at another Sourcify server.
 
 See [commands.md](commands.md#the-production-map) for the full options.

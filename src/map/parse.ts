@@ -74,6 +74,7 @@ function semanticErrors(map: ProductionMap, doc: Document, lineCounter: LineCoun
   const errors: ValidationError[] = [];
   const holderNames = new Set(Object.keys(map.holders));
   const tokenNames = new Set(Object.keys(map.tokens));
+  const contractNames = new Set(Object.keys(map.contracts));
   const declaredNetworks = new Set<NetworkName>(map.networks);
 
   const at = (fieldPath: Array<string | number>): Pick<ValidationError, 'line' | 'col' | 'path'> => {
@@ -139,8 +140,24 @@ function semanticErrors(map: ProductionMap, doc: Document, lineCounter: LineCoun
 
   for (const [symbol, token] of Object.entries(map.tokens)) {
     checkNetworks(token.id, ['tokens', symbol, 'id']);
-    for (const [role, holder] of Object.entries(token.keys)) {
-      if (holder !== 'none') requireHolder(holder, ['tokens', symbol, 'keys', role], `token "${symbol}" ${role} key`);
+    // A token key names a holder, or a contract from `contracts:` that manages
+    // the token through that key (e.g. `supply: Minter`, APIX-55).
+    for (const [role, ref] of Object.entries(token.keys)) {
+      if (ref === undefined || ref === 'none') continue;
+      const fieldPath = ['tokens', symbol, 'keys', role];
+      const isHolder = holderNames.has(ref);
+      const isContract = contractNames.has(ref);
+      if (isHolder && isContract) {
+        errors.push({
+          message: `token "${symbol}" ${role} key names "${ref}", which is both a holder and a contract. Rename one of them so the key is unambiguous.`,
+          ...at(fieldPath),
+        });
+      } else if (!isHolder && !isContract) {
+        errors.push({
+          message: `token "${symbol}" ${role} key names "${ref}", which is neither a holder under holders nor a contract under contracts.`,
+          ...at(fieldPath),
+        });
+      }
     }
     // Decided-value coherence (each new field is optional)
     if (token.treasury !== undefined) {
